@@ -65,6 +65,11 @@ tooltip name, company name, market value, change, P/E), layers 2-4 the name, the
 under 0.4% (name, change) and 0.6% (P/E) of the map. The sector map adds `databricks_mark_selection` on `sector_name`.
 Numbers arrive as strings and empty values as `''`, so the spec converts with `toNumber` and treats `''` as no value.
 
+### D5a. Two modules
+The queries are in `src/common/market_map.py` and the widget in `src/common/market_map_widget.py`: `dashboard_widgets`
+imports the queries, which import the map queries, so the widget (which imports `dashboard_widgets`) cannot share a module
+with them. A member without a market value (no share count, 9 in dev on 2026-11-06) has no tile.
+
 ### D6. Page ids stay, names and order change
 Only `displayName` changes (`climate` becomes "Overview", inflation's `game-plan` becomes "Overview"); the page `name`s and
 filter widget names stay, so filter links in the URL keep working. Order: `climate`, `deep-dive`, `sector-deep-dive`,

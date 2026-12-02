@@ -31,13 +31,17 @@ from common.dashboard_widgets import (
     with_range_dates,
 )
 from common.company_page import company_page, company_parameters
+from common.market_map import DEFAULT_WINDOW
+from common.market_map_widget import market_map
 from common.market_climate_queries import DATASETS
 
 DATE_DATASETS = [
     "ds_freshness", "ds_lights", "ds_answers", "ds_index_day", "ds_top_up", "ds_top_down", "ds_excluded",
     "ds_members", "ds_checks", "ds_company_check", "ds_company_price", "ds_company_figures", "ds_sectors", "ds_sector_up", "ds_sector_down",
+    "ds_market_map", "ds_sector_map",
 ]
-SECTOR_DATASETS = ["ds_sector_up", "ds_sector_down"]
+SECTOR_DATASETS = ["ds_sector_up", "ds_sector_down", "ds_sector_map"]
+MAP_DATASETS = ["ds_market_map", "ds_sector_map"]
 HISTORY_DATASETS = ["ds_light_history", "ds_pe_history", "ds_fed_history", "ds_trend_history"]
 
 
@@ -48,6 +52,8 @@ def parameters(dataset: str) -> list[dict]:
     if dataset in SECTOR_DATASETS:
         result.append(string_parameter("sector_name", "Sector", "Information Technology"))
     result.extend(company_parameters(dataset))
+    if dataset in MAP_DATASETS:
+        result.append(string_parameter("window_code", "Period", DEFAULT_WINDOW))
     if dataset in HISTORY_DATASETS:
         result.append(string_parameter("history_range_code", "History range", "36M"))
     return result
@@ -163,16 +169,28 @@ def sector_bars(x: int, y: int, w: int, h: int) -> dict:
 
 
 
+def shifted(widgets: list[dict], rows: int) -> list[dict]:
+    """The widgets moved down by `rows` grid rows, to make room for new ones above."""
+    for widget in widgets:
+        widget["position"]["y"] += rows
+    return widgets
+
+
+def period_filter(name: str, dataset: str, x: int, y: int, w: int) -> dict:
+    return filter_widget(name, "Period (the map)", "filter-single-select",
+                         [("ds_map_periods", "field", "window_code"), (dataset, "parameter", "window_code")], x, y, w)
+
+
 def climate_page() -> dict:
     lights = [("lens_name", "Climate", None), ("yes_count", "Yes answers (of 3)", NUMBER0),
               ("light_code", "Light", None, "light"), ("action_name", "Action", None), ("reason_text", "Why", None)]
-    answers = [("lens_name", "Climate", None), ("signal_name", "Question", None), ("answer_text", "Answer", None),
+    answers = [("lens_name", "Climate", None), ("signal_name", "Question", None), ("measured_date", "Measured on", None), ("answer_text", "Answer", None),
                ("band_code", "Band", None, "light"), ("measured_value", "Measured", NUMBER2),
                ("threshold_value", "Compared with", NUMBER2), ("reason_text", "Why", None)]
     dates = [("climate_date", "Climate as of", None), ("sp500_price_date", "Latest S&P 500 price", None),
              ("fed_rate_date", "Latest Fed target reading", None), ("cpi_date", "Latest CPI reading (monthly, carried forward)", None)]
-    return {"name": "climate", "displayName": "Market Climate Monitor", "pageType": "PAGE_TYPE_CANVAS", "layoutVersion": "GRID_V1", "layout": [
-        text("climate-title", ["# Market Climate Monitor\n", "\n", "Two climates read the same three questions. Yes is the unfavourable answer.\n", "\n", "- Is the market too expensive?\n", "- Is the Fed in the way?\n", "- Is the market going up?\n", "\n", "- Red (2 or 3 yes): sell\n", "- Yellow (1 yes): buy and hold\n", "- Green (0 yes): strong buy\n", "\n", "Change the date at the top and the history range above the charts. The other pages show the numbers behind the valuation answer."], 0, 0, 12, 5),
+    return {"name": "climate", "displayName": "Overview", "pageType": "PAGE_TYPE_CANVAS", "layoutVersion": "GRID_V1", "layout": [
+        text("climate-title", ["# Market Climate Monitor\n", "\n", "Two climates read the same three questions. Yes is the unfavourable answer.\n", "\n", "- Is the market too expensive?\n", "- Is the Fed in the way?\n", "- Is the market going up?\n", "\n", "- Red (2 or 3 yes): sell\n", "- Yellow (1 yes): buy and hold\n", "- Green (0 yes): strong buy\n", "\n", "Change the date at the top and the history range above the charts. The Climate Deep Dive shows the numbers behind the valuation answer, with a map of the sectors and companies; the Sector and Company Deep Dives look at one sector or one company."], 0, 0, 12, 5),
         traffic_lights("traffic-lights", 0, 5, 12, 6),
         filter_widget("filter-history-range", "History range (the four charts below)", "filter-single-select",
                       [("ds_history_range_options", "field", "history_range_code")] + [(d, "parameter", "history_range_code") for d in HISTORY_DATASETS], 0, 11, 6),
@@ -209,17 +227,23 @@ def deep_dive_page() -> dict:
         text("dive-title", ["# Climate Deep Dive\n", "\n", "Checks the valuation answer. The P/E is the sum of the members' market values over the sum of their "
              "10-year inflation-adjusted earnings. Effect on index P/E = index P/E minus the P/E without that member: positive pushes the ratio up, negative down. "
              "Effects are one at a time and do not add up."], 0, 0, 12, 3),
-        table("index-day", "The index of the day", "ds_index_day", index_day, 0, 3, 12, 3),
-        table("checks", "Checks: member rows against the index row (differences should be 0)", "ds_checks", checks, 0, 6, 12, 3),
-        text("up-down-title", ["## Who moves the ratio\n"], 0, 9, 12, 1),
-        table("top-up", "Top 10 pushing the P/E up", "ds_top_up", members, 0, 10, 6, 8),
-        table("top-down", "Top 10 pushing the P/E down", "ds_top_down", members, 6, 10, 6, 8),
-        text("left-out-title", ["## Members left out of the day\n"], 0, 18, 12, 1),
-        table("excluded", "Left out", "ds_excluded", excluded, 0, 19, 12, 6),
-        text("all-title", ["## All members\n"], 0, 25, 12, 1),
-        filter_widget("filter-sector-members", "Sector", "filter-multi-select", [("ds_members", "field", "sector_name")], 0, 26, 6),
-        filter_widget("filter-used-members", "Used", "filter-multi-select", [("ds_members", "field", "is_used")], 6, 26, 6),
-        table("all-members", "Every current member, largest first", "ds_members", everyone, 0, 28, 12, 10),
+        period_filter("filter-period-climate", "ds_market_map", 0, 3, 6),
+        market_map("sector-map", "Sectors: tile size is market value, colour the price change over the period (click a sector)", "ds_market_map",
+                   "sectors", 0, 5, 12, 9, "Only members with a market value are drawn. P/E is the market value over the 10-year inflation-adjusted earnings."),
+        market_map("company-map", "Companies of the clicked sector", "ds_market_map", "clicked_companies", 0, 14, 12, 9),
+        *shifted([
+            table("index-day", "The index of the day", "ds_index_day", index_day, 0, 3, 12, 3),
+            table("checks", "Checks: member rows against the index row (differences should be 0)", "ds_checks", checks, 0, 6, 12, 3),
+            text("up-down-title", ["## Who moves the ratio\n"], 0, 9, 12, 1),
+            table("top-up", "Top 10 pushing the P/E up", "ds_top_up", members, 0, 10, 6, 8),
+            table("top-down", "Top 10 pushing the P/E down", "ds_top_down", members, 6, 10, 6, 8),
+            text("left-out-title", ["## Members left out of the day\n"], 0, 18, 12, 1),
+            table("excluded", "Left out", "ds_excluded", excluded, 0, 19, 12, 6),
+            text("all-title", ["## All members\n"], 0, 25, 12, 1),
+            filter_widget("filter-sector-members", "Sector", "filter-multi-select", [("ds_members", "field", "sector_name")], 0, 26, 6),
+            filter_widget("filter-used-members", "Used", "filter-multi-select", [("ds_members", "field", "is_used")], 6, 26, 6),
+            table("all-members", "Every current member, largest first", "ds_members", everyone, 0, 28, 12, 10),
+        ], 20),
     ]}
 
 
@@ -238,9 +262,12 @@ def sector_page() -> dict:
         sector_bars(0, 10, 12, 5),
         filter_widget("filter-sector", "Sector", "filter-single-select",
                       [("ds_sector_names", "field", "sector_name"), ("ds_sector_up", "parameter", "sector_name"),
-                       ("ds_sector_down", "parameter", "sector_name")], 0, 15, 6),
-        table("sector-up", "Chosen sector: top 10 pushing the index P/E up", "ds_sector_up", members, 0, 17, 6, 8),
-        table("sector-down", "Chosen sector: top 10 pushing the index P/E down", "ds_sector_down", members, 6, 17, 6, 8),
+                       ("ds_sector_down", "parameter", "sector_name"), ("ds_sector_map", "parameter", "sector_name")], 0, 15, 6),
+        period_filter("filter-period-sector", "ds_sector_map", 6, 15, 6),
+        market_map("sector-company-map", "Companies of the chosen sector: tile size is market value, colour the price change over the period",
+                   "ds_sector_map", "companies", 0, 17, 12, 9),
+        table("sector-up", "Chosen sector: top 10 pushing the index P/E up", "ds_sector_up", members, 0, 26, 6, 8),
+        table("sector-down", "Chosen sector: top 10 pushing the index P/E down", "ds_sector_down", members, 6, 26, 6, 8),
     ]}
 
 
@@ -251,5 +278,5 @@ def filters_page() -> dict:
 
 
 def build() -> str:
-    pages = [climate_page(), deep_dive_page(), company_page(), sector_page(), filters_page()]
+    pages = [climate_page(), deep_dive_page(), sector_page(), company_page(), filters_page()]
     return dashboard_json(dataset_entries(DATASETS, parameters), pages)
