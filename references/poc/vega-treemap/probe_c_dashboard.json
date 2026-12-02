@@ -1,0 +1,578 @@
+{
+ "datasets": [
+  {
+   "name": "ds_map",
+   "displayName": "Sector and company map",
+   "queryLines": [
+    "WITH d AS (SELECT max(valuation_date) AS end_day FROM valuation_daily_index_member), s AS (SELECT max(valuation_date) AS start_day FROM valuation_daily_index_member, d WHERE valuation_date <= CASE :window_code WHEN '1W' THEN date_sub(d.end_day, 7) WHEN '3M' THEN add_months(d.end_day, -3) WHEN '6M' THEN add_months(d.end_day, -6) WHEN '12M' THEN add_months(d.end_day, -12) WHEN 'YTD' THEN date_sub(date_trunc('YEAR', d.end_day), 1) ELSE date_sub(d.end_day, 30) END), e AS (SELECT m.company_id, m.listing_id, m.price_close, m.market_value_amount, m.is_used, m.earnings_ten_year_average_inflation_adjusted_amount AS earnings, m.price_earnings_ten_year_average_inflation_adjusted_ratio AS pe_ratio FROM valuation_daily_index_member m JOIN d ON m.valuation_date = d.end_day), b AS (SELECT m.company_id, m.price_close, m.market_value_amount FROM valuation_daily_index_member m JOIN s ON m.valuation_date = s.start_day), pairs AS (SELECT c.gics_sector_name AS sector_name, c.company_name, l.trading_symbol_code, e.market_value_amount AS end_value, e.is_used, e.earnings, e.pe_ratio, b.market_value_amount AS start_value, e.price_close / b.price_close AS price_factor FROM e JOIN b ON e.company_id = b.company_id JOIN silver_domain_investments.company c ON c.company_id = e.company_id JOIN silver_domain_investments.listing l ON l.listing_id = e.listing_id WHERE c.gics_sector_name IS NOT NULL), items AS ( SELECT 'sector' AS level_code, 'all' AS group_key, sector_name, sector_name AS label_name, CAST(NULL AS STRING) AS company_name, sum(end_value) AS size_value, sum(start_value * price_factor) / sum(start_value) - 1 AS change_ratio, CASE WHEN sum(CASE WHEN is_used THEN earnings END) > 0 THEN sum(CASE WHEN is_used THEN end_value END) / sum(CASE WHEN is_used THEN earnings END) END AS pe_ratio FROM pairs GROUP BY sector_name UNION ALL SELECT 'company', sector_name, sector_name, trading_symbol_code, company_name, end_value, price_factor - 1, pe_ratio FROM pairs) , ranked AS (SELECT *, size_value / sum(size_value) OVER g AS share, row_number() OVER (PARTITION BY level_code, group_key ORDER BY size_value DESC) AS item_rank, greatest(2, round(sqrt(count(*) OVER g))) AS row_count FROM items WINDOW g AS (PARTITION BY level_code, group_key)), top AS (SELECT *, sum(CASE WHEN item_rank <= 3 THEN share ELSE 0 END) OVER (PARTITION BY level_code, group_key) AS top_share, coalesce(sum(CASE WHEN item_rank > 3 THEN share END) OVER (PARTITION BY level_code, group_key ORDER BY item_rank ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS rest_before FROM ranked), rowed AS (SELECT *, CASE WHEN item_rank <= 3 THEN 0 ELSE 1 + least(floor(rest_before / (1 - top_share) * (row_count - 1)), row_count - 2) END AS row_index FROM top), row_share AS (SELECT *, sum(share) OVER (PARTITION BY level_code, group_key, row_index) AS row_total, coalesce(sum(share) OVER (PARTITION BY level_code, group_key, row_index ORDER BY item_rank ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS in_row_before FROM rowed), row_top AS (SELECT level_code, group_key, row_index, row_total, coalesce(sum(row_total) OVER (PARTITION BY level_code, group_key ORDER BY row_index ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS y0 FROM (SELECT DISTINCT level_code, group_key, row_index, row_total FROM row_share)) SELECT r.level_code, r.sector_name, r.label_name, r.company_name, r.change_ratio, r.pe_ratio, r.size_value / 1e12 AS size_value, r.in_row_before / r.row_total AS x0, (r.in_row_before + r.share) / r.row_total AS x1, t.y0, t.y0 + t.row_total AS y1 FROM row_share r JOIN row_top t USING (level_code, group_key, row_index) ORDER BY r.level_code DESC, r.size_value DESC "
+   ],
+   "parameters": [
+    {
+     "keyword": "window_code",
+     "displayName": "Period",
+     "dataType": "STRING",
+     "defaultSelection": {
+      "values": {
+       "dataType": "STRING",
+       "values": [
+        {
+         "value": "30D"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "ds_window_options",
+   "displayName": "Periods",
+   "queryLines": [
+    "SELECT * FROM VALUES ('1W', 1), ('30D', 2), ('3M', 3), ('6M', 4), ('12M', 5), ('YTD', 6) AS t(window_code, window_order) ORDER BY window_order "
+   ]
+  },
+  {
+   "name": "ds_company_names",
+   "displayName": "Company names",
+   "queryLines": [
+    "SELECT DISTINCT company_name FROM silver_domain_investments.company ORDER BY 1 "
+   ]
+  },
+  {
+   "name": "ds_company_pick",
+   "displayName": "Picked company",
+   "queryLines": [
+    "SELECT company_name, gics_sector_name FROM silver_domain_investments.company WHERE company_name = :company_name "
+   ],
+   "parameters": [
+    {
+     "keyword": "company_name",
+     "displayName": "Company",
+     "dataType": "STRING",
+     "defaultSelection": {
+      "values": {
+       "dataType": "STRING",
+       "values": [
+        {
+         "value": "Walmart"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  }
+ ],
+ "pages": [
+  {
+   "name": "probe",
+   "displayName": "Probe",
+   "pageType": "PAGE_TYPE_CANVAS",
+   "layoutVersion": "GRID_V1",
+   "layout": [
+    {
+     "widget": {
+      "name": "filter-window",
+      "queries": [
+       {
+        "name": "q_ds_window_options_window_code",
+        "query": {
+         "datasetName": "ds_window_options",
+         "disaggregated": false,
+         "fields": [
+          {
+           "name": "window_code",
+           "expression": "`window_code`"
+          }
+         ]
+        }
+       },
+       {
+        "name": "q_ds_map_window_code",
+        "query": {
+         "datasetName": "ds_map",
+         "disaggregated": false,
+         "parameters": [
+          {
+           "name": "window_code",
+           "keyword": "window_code"
+          }
+         ]
+        }
+       }
+      ],
+      "spec": {
+       "version": 2,
+       "widgetType": "filter-single-select",
+       "encodings": {
+        "fields": [
+         {
+          "fieldName": "window_code",
+          "displayName": "Period",
+          "queryName": "q_ds_window_options_window_code"
+         },
+         {
+          "parameterName": "window_code",
+          "queryName": "q_ds_map_window_code"
+         }
+        ]
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Period"
+       }
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 0,
+      "width": 4,
+      "height": 2
+     }
+    },
+    {
+     "widget": {
+      "name": "sectors",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "ds_map",
+         "fields": [
+          {
+           "name": "level_code",
+           "expression": "`level_code`"
+          },
+          {
+           "name": "sector_name",
+           "expression": "`sector_name`"
+          },
+          {
+           "name": "label_name",
+           "expression": "`label_name`"
+          },
+          {
+           "name": "company_name",
+           "expression": "`company_name`"
+          },
+          {
+           "name": "change_ratio",
+           "expression": "`change_ratio`"
+          },
+          {
+           "name": "pe_ratio",
+           "expression": "`pe_ratio`"
+          },
+          {
+           "name": "size_value",
+           "expression": "`size_value`"
+          },
+          {
+           "name": "x0",
+           "expression": "`x0`"
+          },
+          {
+           "name": "x1",
+           "expression": "`x1`"
+          },
+          {
+           "name": "y0",
+           "expression": "`y0`"
+          },
+          {
+           "name": "y1",
+           "expression": "`y1`"
+          }
+         ],
+         "disaggregated": true
+        }
+       }
+      ],
+      "spec": {
+       "version": 1,
+       "widgetType": "custom-vega-viz",
+       "jsonSpec": {
+        "type": "vega-lite",
+        "spec": "{\"$schema\": \"https://vega.github.io/schema/vega-lite/v6.json\", \"data\": {\"name\": \"databricks_query\"}, \"width\": \"container\", \"height\": \"container\", \"config\": {\"autosize\": {\"type\": \"fit\", \"contains\": \"padding\"}, \"view\": {\"stroke\": null}}, \"transform\": [{\"filter\": \"datum.level_code == 'sector'\"}, {\"calculate\": \"toNumber(datum.change_ratio)\", \"as\": \"change_ratio\"}, {\"calculate\": \"toNumber(datum.size_value)\", \"as\": \"size_value\"}, {\"calculate\": \"toNumber(datum.x0)\", \"as\": \"x0\"}, {\"calculate\": \"toNumber(datum.x1)\", \"as\": \"x1\"}, {\"calculate\": \"toNumber(datum.y0)\", \"as\": \"y0\"}, {\"calculate\": \"toNumber(datum.y1)\", \"as\": \"y1\"}, {\"calculate\": \"datum.pe_ratio == null || datum.pe_ratio === '' ? null : toNumber(datum.pe_ratio)\", \"as\": \"pe_ratio\"}, {\"calculate\": \"(datum.x0 + datum.x1) / 2\", \"as\": \"cx\"}, {\"calculate\": \"(datum.y0 + datum.y1) / 2\", \"as\": \"cy\"}, {\"calculate\": \"(datum.x1 - datum.x0) * (datum.y1 - datum.y0)\", \"as\": \"area\"}, {\"calculate\": \"datum.area > 0.004 ? datum.label_name : ''\", \"as\": \"shown_name\"}, {\"calculate\": \"datum.area > 0.004 ? format(datum.change_ratio, '+.1%') : ''\", \"as\": \"shown_change\"}, {\"calculate\": \"datum.area > 0.006 ? (datum.pe_ratio == null ? 'P/E n/a' : 'P/E ' + format(datum.pe_ratio, '.1f')) : ''\", \"as\": \"shown_pe\"}], \"encoding\": {\"x\": {\"scale\": {\"domain\": [0, 1]}, \"axis\": null}, \"y\": {\"scale\": {\"domain\": [0, 1], \"reverse\": true}, \"axis\": null}}, \"layer\": [{\"mark\": {\"type\": \"rect\", \"stroke\": \"white\", \"strokeWidth\": 2, \"cornerRadius\": 3, \"cursor\": \"pointer\"}, \"encoding\": {\"x\": {\"field\": \"x0\", \"type\": \"quantitative\", \"scale\": {\"domain\": [0, 1]}, \"axis\": null}, \"x2\": {\"field\": \"x1\"}, \"y\": {\"field\": \"y0\", \"type\": \"quantitative\", \"scale\": {\"domain\": [0, 1], \"reverse\": true}, \"axis\": null}, \"y2\": {\"field\": \"y1\"}, \"color\": {\"field\": \"change_ratio\", \"type\": \"quantitative\", \"legend\": null, \"scale\": {\"domain\": [-0.1, 0, 0.1], \"range\": [\"#c0392b\", \"#eeeeee\", \"#1e8449\"], \"clamp\": true}}, \"tooltip\": [{\"field\": \"label_name\", \"title\": \"Name\"}, {\"field\": \"size_value\", \"type\": \"quantitative\", \"format\": \".2f\", \"title\": \"Market value (US$ tn)\"}, {\"field\": \"change_ratio\", \"type\": \"quantitative\", \"format\": \"+.1%\", \"title\": \"Change\"}, {\"field\": \"pe_ratio\", \"type\": \"quantitative\", \"format\": \".1f\", \"title\": \"P/E (10-year inflation-adjusted earnings)\"}]}, \"params\": [{\"name\": \"databricks_mark_selection\", \"select\": {\"type\": \"point\", \"fields\": [\"sector_name\"]}}]}, {\"mark\": {\"type\": \"text\", \"fontWeight\": \"bold\", \"fontSize\": 13, \"dy\": -14}, \"encoding\": {\"x\": {\"field\": \"cx\", \"type\": \"quantitative\"}, \"y\": {\"field\": \"cy\", \"type\": \"quantitative\"}, \"text\": {\"field\": \"shown_name\"}}}, {\"mark\": {\"type\": \"text\", \"fontSize\": 12, \"dy\": 2}, \"encoding\": {\"x\": {\"field\": \"cx\", \"type\": \"quantitative\"}, \"y\": {\"field\": \"cy\", \"type\": \"quantitative\"}, \"text\": {\"field\": \"shown_change\"}}}, {\"mark\": {\"type\": \"text\", \"fontSize\": 11, \"dy\": 16, \"opacity\": 0.8}, \"encoding\": {\"x\": {\"field\": \"cx\", \"type\": \"quantitative\"}, \"y\": {\"field\": \"cy\", \"type\": \"quantitative\"}, \"text\": {\"field\": \"shown_pe\"}}}]}"
+       },
+       "encodings": {
+        "fields": [
+         {
+          "fieldName": "level_code"
+         },
+         {
+          "fieldName": "sector_name"
+         },
+         {
+          "fieldName": "label_name"
+         },
+         {
+          "fieldName": "company_name"
+         },
+         {
+          "fieldName": "change_ratio"
+         },
+         {
+          "fieldName": "pe_ratio"
+         },
+         {
+          "fieldName": "size_value"
+         },
+         {
+          "fieldName": "x0"
+         },
+         {
+          "fieldName": "x1"
+         },
+         {
+          "fieldName": "y0"
+         },
+         {
+          "fieldName": "y1"
+         }
+        ]
+       },
+       "data": {
+        "queryName": "main_query"
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Sectors (with labels): click one"
+       }
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 2,
+      "width": 12,
+      "height": 9
+     }
+    },
+    {
+     "widget": {
+      "name": "companies",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "ds_map",
+         "fields": [
+          {
+           "name": "level_code",
+           "expression": "`level_code`"
+          },
+          {
+           "name": "sector_name",
+           "expression": "`sector_name`"
+          },
+          {
+           "name": "label_name",
+           "expression": "`label_name`"
+          },
+          {
+           "name": "company_name",
+           "expression": "`company_name`"
+          },
+          {
+           "name": "change_ratio",
+           "expression": "`change_ratio`"
+          },
+          {
+           "name": "pe_ratio",
+           "expression": "`pe_ratio`"
+          },
+          {
+           "name": "size_value",
+           "expression": "`size_value`"
+          },
+          {
+           "name": "x0",
+           "expression": "`x0`"
+          },
+          {
+           "name": "x1",
+           "expression": "`x1`"
+          },
+          {
+           "name": "y0",
+           "expression": "`y0`"
+          },
+          {
+           "name": "y1",
+           "expression": "`y1`"
+          }
+         ],
+         "disaggregated": true
+        }
+       }
+      ],
+      "spec": {
+       "version": 1,
+       "widgetType": "custom-vega-viz",
+       "jsonSpec": {
+        "type": "vega-lite",
+        "spec": "{\"$schema\": \"https://vega.github.io/schema/vega-lite/v6.json\", \"data\": {\"name\": \"databricks_query\"}, \"width\": \"container\", \"height\": \"container\", \"config\": {\"autosize\": {\"type\": \"fit\", \"contains\": \"padding\"}, \"view\": {\"stroke\": null}}, \"layer\": [{\"transform\": [{\"filter\": \"datum.level_code == 'company'\"}, {\"joinaggregate\": [{\"op\": \"distinct\", \"field\": \"sector_name\", \"as\": \"sector_count\"}]}, {\"filter\": \"datum.sector_count == 1\"}, {\"calculate\": \"toNumber(datum.change_ratio)\", \"as\": \"change_ratio\"}, {\"calculate\": \"toNumber(datum.size_value)\", \"as\": \"size_value\"}, {\"calculate\": \"toNumber(datum.x0)\", \"as\": \"x0\"}, {\"calculate\": \"toNumber(datum.x1)\", \"as\": \"x1\"}, {\"calculate\": \"toNumber(datum.y0)\", \"as\": \"y0\"}, {\"calculate\": \"toNumber(datum.y1)\", \"as\": \"y1\"}, {\"calculate\": \"datum.pe_ratio == null || datum.pe_ratio === '' ? null : toNumber(datum.pe_ratio)\", \"as\": \"pe_ratio\"}, {\"calculate\": \"(datum.x0 + datum.x1) / 2\", \"as\": \"cx\"}, {\"calculate\": \"(datum.y0 + datum.y1) / 2\", \"as\": \"cy\"}, {\"calculate\": \"(datum.x1 - datum.x0) * (datum.y1 - datum.y0)\", \"as\": \"area\"}, {\"calculate\": \"datum.area > 0.004 ? datum.label_name : ''\", \"as\": \"shown_name\"}, {\"calculate\": \"datum.area > 0.004 ? format(datum.change_ratio, '+.1%') : ''\", \"as\": \"shown_change\"}, {\"calculate\": \"datum.area > 0.006 ? (datum.pe_ratio == null ? 'P/E n/a' : 'P/E ' + format(datum.pe_ratio, '.1f')) : ''\", \"as\": \"shown_pe\"}], \"encoding\": {\"x\": {\"scale\": {\"domain\": [0, 1]}, \"axis\": null}, \"y\": {\"scale\": {\"domain\": [0, 1], \"reverse\": true}, \"axis\": null}}, \"layer\": [{\"mark\": {\"type\": \"rect\", \"stroke\": \"white\", \"strokeWidth\": 2, \"cornerRadius\": 3, \"cursor\": \"pointer\"}, \"encoding\": {\"x\": {\"field\": \"x0\", \"type\": \"quantitative\", \"scale\": {\"domain\": [0, 1]}, \"axis\": null}, \"x2\": {\"field\": \"x1\"}, \"y\": {\"field\": \"y0\", \"type\": \"quantitative\", \"scale\": {\"domain\": [0, 1], \"reverse\": true}, \"axis\": null}, \"y2\": {\"field\": \"y1\"}, \"color\": {\"field\": \"change_ratio\", \"type\": \"quantitative\", \"legend\": null, \"scale\": {\"domain\": [-0.1, 0, 0.1], \"range\": [\"#c0392b\", \"#eeeeee\", \"#1e8449\"], \"clamp\": true}}, \"tooltip\": [{\"field\": \"label_name\", \"title\": \"Name\"}, {\"field\": \"size_value\", \"type\": \"quantitative\", \"format\": \".2f\", \"title\": \"Market value (US$ tn)\"}, {\"field\": \"change_ratio\", \"type\": \"quantitative\", \"format\": \"+.1%\", \"title\": \"Change\"}, {\"field\": \"pe_ratio\", \"type\": \"quantitative\", \"format\": \".1f\", \"title\": \"P/E (10-year inflation-adjusted earnings)\"}]}}, {\"mark\": {\"type\": \"text\", \"fontWeight\": \"bold\", \"fontSize\": 13, \"dy\": -14}, \"encoding\": {\"x\": {\"field\": \"cx\", \"type\": \"quantitative\"}, \"y\": {\"field\": \"cy\", \"type\": \"quantitative\"}, \"text\": {\"field\": \"shown_name\"}}}, {\"mark\": {\"type\": \"text\", \"fontSize\": 12, \"dy\": 2}, \"encoding\": {\"x\": {\"field\": \"cx\", \"type\": \"quantitative\"}, \"y\": {\"field\": \"cy\", \"type\": \"quantitative\"}, \"text\": {\"field\": \"shown_change\"}}}, {\"mark\": {\"type\": \"text\", \"fontSize\": 11, \"dy\": 16, \"opacity\": 0.8}, \"encoding\": {\"x\": {\"field\": \"cx\", \"type\": \"quantitative\"}, \"y\": {\"field\": \"cy\", \"type\": \"quantitative\"}, \"text\": {\"field\": \"shown_pe\"}}}]}, {\"transform\": [{\"filter\": \"datum.level_code == 'company'\"}, {\"joinaggregate\": [{\"op\": \"distinct\", \"field\": \"sector_name\", \"as\": \"sector_count\"}]}, {\"filter\": \"datum.sector_count > 1\"}, {\"aggregate\": [{\"op\": \"count\", \"as\": \"n\"}]}], \"mark\": {\"type\": \"text\", \"fontSize\": 14}, \"encoding\": {\"text\": {\"value\": \"Click a sector in the map above to see its companies\"}}}]}"
+       },
+       "encodings": {
+        "fields": [
+         {
+          "fieldName": "level_code"
+         },
+         {
+          "fieldName": "sector_name"
+         },
+         {
+          "fieldName": "label_name"
+         },
+         {
+          "fieldName": "company_name"
+         },
+         {
+          "fieldName": "change_ratio"
+         },
+         {
+          "fieldName": "pe_ratio"
+         },
+         {
+          "fieldName": "size_value"
+         },
+         {
+          "fieldName": "x0"
+         },
+         {
+          "fieldName": "x1"
+         },
+         {
+          "fieldName": "y0"
+         },
+         {
+          "fieldName": "y1"
+         }
+        ]
+       },
+       "data": {
+        "queryName": "main_query"
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Companies of the clicked sector"
+       }
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 11,
+      "width": 12,
+      "height": 9
+     }
+    },
+    {
+     "widget": {
+      "name": "company-table",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "ds_map",
+         "fields": [
+          {
+           "name": "label_name",
+           "expression": "`label_name`"
+          },
+          {
+           "name": "company_name",
+           "expression": "`company_name`"
+          },
+          {
+           "name": "change_ratio",
+           "expression": "`change_ratio`"
+          },
+          {
+           "name": "pe_ratio",
+           "expression": "`pe_ratio`"
+          }
+         ],
+         "disaggregated": true
+        }
+       }
+      ],
+      "spec": {
+       "version": 2,
+       "widgetType": "table",
+       "encodings": {
+        "columns": [
+         {
+          "fieldName": "label_name",
+          "displayName": "Symbol (link with dashboard id)",
+          "link": {
+           "templatedURL": "https://dbc-e3197e2d-933b.cloud.databricks.com/dashboardsv3/01f1d8d4f99b1735b58cb27991bfa15a/published/pages/company-deep-dive?o=7474656246309217&f_company-deep-dive%7Efilter-company.s={{company_name}}"
+          }
+         },
+         {
+          "fieldName": "company_name",
+          "displayName": "Company (link without dashboard id)",
+          "link": {
+           "templatedURL": "company-deep-dive?f_company-deep-dive%7Efilter-company.s={{company_name}}"
+          }
+         },
+         {
+          "fieldName": "change_ratio",
+          "displayName": "Change",
+          "format": {
+           "type": "number-percent",
+           "decimalPlaces": {
+            "type": "exact",
+            "places": 1
+           }
+          }
+         },
+         {
+          "fieldName": "pe_ratio",
+          "displayName": "P/E",
+          "format": {
+           "type": "number-plain",
+           "decimalPlaces": {
+            "type": "exact",
+            "places": 1
+           }
+          }
+         }
+        ]
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Companies of the clicked sector"
+       }
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 20,
+      "width": 12,
+      "height": 8
+     }
+    }
+   ]
+  },
+  {
+   "name": "company-deep-dive",
+   "displayName": "Company Deep Dive (stand-in)",
+   "pageType": "PAGE_TYPE_CANVAS",
+   "layoutVersion": "GRID_V1",
+   "layout": [
+    {
+     "widget": {
+      "name": "filter-company",
+      "queries": [
+       {
+        "name": "q_ds_company_names_company_name",
+        "query": {
+         "datasetName": "ds_company_names",
+         "disaggregated": false,
+         "fields": [
+          {
+           "name": "company_name",
+           "expression": "`company_name`"
+          }
+         ]
+        }
+       },
+       {
+        "name": "q_ds_company_pick_company_name",
+        "query": {
+         "datasetName": "ds_company_pick",
+         "disaggregated": false,
+         "parameters": [
+          {
+           "name": "company_name",
+           "keyword": "company_name"
+          }
+         ]
+        }
+       }
+      ],
+      "spec": {
+       "version": 2,
+       "widgetType": "filter-single-select",
+       "encodings": {
+        "fields": [
+         {
+          "fieldName": "company_name",
+          "displayName": "Company",
+          "queryName": "q_ds_company_names_company_name"
+         },
+         {
+          "parameterName": "company_name",
+          "queryName": "q_ds_company_pick_company_name"
+         }
+        ]
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Company"
+       }
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 0,
+      "width": 6,
+      "height": 2
+     }
+    },
+    {
+     "widget": {
+      "name": "picked",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "ds_company_pick",
+         "fields": [
+          {
+           "name": "company_name",
+           "expression": "`company_name`"
+          },
+          {
+           "name": "gics_sector_name",
+           "expression": "`gics_sector_name`"
+          }
+         ],
+         "disaggregated": true
+        }
+       }
+      ],
+      "spec": {
+       "version": 2,
+       "widgetType": "table",
+       "encodings": {
+        "columns": [
+         {
+          "fieldName": "company_name",
+          "displayName": "Company",
+          "alignContent": "left"
+         },
+         {
+          "fieldName": "gics_sector_name",
+          "displayName": "Sector",
+          "alignContent": "left"
+         }
+        ]
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Picked company"
+       }
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 2,
+      "width": 12,
+      "height": 3
+     }
+    }
+   ]
+  }
+ ]
+}
