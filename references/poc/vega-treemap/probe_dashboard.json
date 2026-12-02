@@ -1,0 +1,83 @@
+{
+ "datasets": [
+  {
+   "name": "ds_sector_change",
+   "displayName": "Sector change",
+   "queryLines": [
+    "WITH d AS ( SELECT max(valuation_date) AS end_day FROM valuation_daily_index_member ), s AS ( SELECT max(valuation_date) AS start_day FROM valuation_daily_index_member, d WHERE valuation_date <= date_sub(d.end_day, 30) ), e AS (SELECT m.company_id, m.price_close, m.market_value_amount FROM valuation_daily_index_member m JOIN d ON m.valuation_date = d.end_day), b AS (SELECT m.company_id, m.price_close, m.market_value_amount FROM valuation_daily_index_member m JOIN s ON m.valuation_date = s.start_day) SELECT c.gics_sector_name AS sector_name, sum(e.market_value_amount) / 1e12 AS market_value_trillion, sum(b.market_value_amount * e.price_close / b.price_close) / sum(b.market_value_amount) - 1 AS change_ratio FROM e JOIN b ON e.company_id = b.company_id JOIN silver_domain_investments.company c ON c.company_id = e.company_id WHERE c.gics_sector_name IS NOT NULL GROUP BY c.gics_sector_name ORDER BY market_value_trillion DESC "
+   ]
+  }
+ ],
+ "pages": [
+  {
+   "name": "probe",
+   "displayName": "Probe",
+   "pageType": "PAGE_TYPE_CANVAS",
+   "layoutVersion": "GRID_V1",
+   "layout": [
+    {
+     "widget": {
+      "name": "sector-treemap",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "ds_sector_change",
+         "fields": [
+          {
+           "name": "sector_name",
+           "expression": "`sector_name`"
+          },
+          {
+           "name": "market_value_trillion",
+           "expression": "`market_value_trillion`"
+          },
+          {
+           "name": "change_ratio",
+           "expression": "`change_ratio`"
+          }
+         ],
+         "disaggregated": true
+        }
+       }
+      ],
+      "spec": {
+       "version": 1,
+       "widgetType": "custom-vega-viz",
+       "jsonSpec": {
+        "type": "vega",
+        "spec": "{\"$schema\": \"https://vega.github.io/schema/vega/v6.json\", \"width\": 900, \"height\": 480, \"padding\": 4, \"autosize\": \"none\", \"data\": [{\"name\": \"databricks_query\"}, {\"name\": \"tree\", \"source\": \"databricks_query\", \"transform\": [{\"type\": \"formula\", \"expr\": \"toNumber(datum.market_value_trillion)\", \"as\": \"size\"}, {\"type\": \"formula\", \"expr\": \"toNumber(datum.change_ratio)\", \"as\": \"change\"}, {\"type\": \"nest\", \"keys\": [\"sector_name\"]}, {\"type\": \"treemap\", \"field\": \"size\", \"sort\": {\"field\": \"value\", \"order\": \"descending\"}, \"round\": true, \"method\": \"squarify\", \"paddingInner\": 3, \"size\": [{\"signal\": \"width\"}, {\"signal\": \"height\"}]}, {\"type\": \"filter\", \"expr\": \"datum.sector_name\"}]}], \"scales\": [{\"name\": \"color\", \"type\": \"linear\", \"domain\": [-0.1, 0, 0.1], \"clamp\": true, \"range\": [\"#c0392b\", \"#eeeeee\", \"#1e8449\"]}], \"marks\": [{\"type\": \"rect\", \"from\": {\"data\": \"tree\"}, \"encode\": {\"enter\": {\"x\": {\"field\": \"x0\"}, \"y\": {\"field\": \"y0\"}, \"x2\": {\"field\": \"x1\"}, \"y2\": {\"field\": \"y1\"}, \"fill\": {\"scale\": \"color\", \"field\": \"change\"}, \"cornerRadius\": {\"value\": 4}, \"tooltip\": {\"signal\": \"{'Sector': datum.sector_name, 'Market value (US$ tn)': format(datum.size, '.2f'), '30-day change': format(datum.change, '+.1%')}\"}}}}, {\"type\": \"text\", \"from\": {\"data\": \"tree\"}, \"encode\": {\"enter\": {\"x\": {\"signal\": \"(datum.x0 + datum.x1) / 2\"}, \"y\": {\"signal\": \"(datum.y0 + datum.y1) / 2 - 8\"}, \"align\": {\"value\": \"center\"}, \"baseline\": {\"value\": \"middle\"}, \"fontSize\": {\"value\": 13}, \"fontWeight\": {\"value\": \"bold\"}, \"text\": {\"signal\": \"datum.x1 - datum.x0 > 70 ? datum.sector_name : ''\"}, \"fill\": {\"value\": \"#1b1b1b\"}}}}, {\"type\": \"text\", \"from\": {\"data\": \"tree\"}, \"encode\": {\"enter\": {\"x\": {\"signal\": \"(datum.x0 + datum.x1) / 2\"}, \"y\": {\"signal\": \"(datum.y0 + datum.y1) / 2 + 10\"}, \"align\": {\"value\": \"center\"}, \"baseline\": {\"value\": \"middle\"}, \"fontSize\": {\"value\": 12}, \"text\": {\"signal\": \"datum.x1 - datum.x0 > 50 ? format(datum.change, '+.1%') : ''\"}, \"fill\": {\"value\": \"#1b1b1b\"}}}}]}"
+       },
+       "encodings": {
+        "fields": [
+         {
+          "fieldName": "sector_name"
+         },
+         {
+          "fieldName": "market_value_trillion"
+         },
+         {
+          "fieldName": "change_ratio"
+         }
+        ]
+       },
+       "data": {
+        "queryName": "main_query"
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Sectors, 30-day change (full Vega treemap probe)"
+       }
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 0,
+      "width": 12,
+      "height": 10
+     }
+    }
+   ]
+  }
+ ]
+}

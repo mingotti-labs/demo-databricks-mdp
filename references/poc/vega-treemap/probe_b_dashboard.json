@@ -1,0 +1,208 @@
+{
+ "datasets": [
+  {
+   "name": "ds_sectors",
+   "displayName": "Sectors",
+   "queryLines": [
+    "WITH d AS (SELECT max(valuation_date) AS end_day FROM valuation_daily_index_member), s AS (SELECT max(valuation_date) AS start_day FROM valuation_daily_index_member, d WHERE valuation_date <= date_sub(d.end_day, 30)), e AS (SELECT m.company_id, m.listing_id, m.price_close, m.market_value_amount FROM valuation_daily_index_member m JOIN d ON m.valuation_date = d.end_day), b AS (SELECT m.company_id, m.price_close, m.market_value_amount FROM valuation_daily_index_member m JOIN s ON m.valuation_date = s.start_day), pairs AS (SELECT c.gics_sector_name AS sector_name, l.trading_symbol_code, e.market_value_amount AS end_value, b.market_value_amount AS start_value, e.price_close / b.price_close AS price_factor FROM e JOIN b ON e.company_id = b.company_id JOIN silver_domain_investments.company c ON c.company_id = e.company_id JOIN silver_domain_investments.listing l ON l.listing_id = e.listing_id WHERE c.gics_sector_name IS NOT NULL) , items AS (SELECT sector_name AS label_name, sum(end_value) AS size_value, sum(start_value * price_factor) / sum(start_value) - 1 AS change_ratio FROM pairs GROUP BY sector_name), shared AS (SELECT *, size_value / sum(size_value) OVER () AS share, coalesce(sum(size_value) OVER (ORDER BY size_value DESC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) / sum(size_value) OVER () AS share_before, round(sqrt(count(*) OVER ())) AS row_count FROM items), rowed AS (SELECT *, least(floor(share_before * row_count), row_count - 1) AS row_index FROM shared), row_share AS (SELECT *, sum(share) OVER (PARTITION BY row_index) AS row_total, coalesce(sum(share) OVER (PARTITION BY row_index ORDER BY size_value DESC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS in_row_before FROM rowed), row_top AS (SELECT row_index, coalesce(sum(row_total) OVER (ORDER BY row_index ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS y0, row_total FROM (SELECT DISTINCT row_index, row_total FROM row_share)) SELECT r.label_name, r.change_ratio, r.size_value / 1e12 AS size_value, r.in_row_before / r.row_total AS x0, (r.in_row_before + r.share) / r.row_total AS x1, t.y0, t.y0 + t.row_total AS y1 FROM row_share r JOIN row_top t ON r.row_index = t.row_index ORDER BY r.size_value DESC "
+   ]
+  },
+  {
+   "name": "ds_companies",
+   "displayName": "IT companies",
+   "queryLines": [
+    "WITH d AS (SELECT max(valuation_date) AS end_day FROM valuation_daily_index_member), s AS (SELECT max(valuation_date) AS start_day FROM valuation_daily_index_member, d WHERE valuation_date <= date_sub(d.end_day, 30)), e AS (SELECT m.company_id, m.listing_id, m.price_close, m.market_value_amount FROM valuation_daily_index_member m JOIN d ON m.valuation_date = d.end_day), b AS (SELECT m.company_id, m.price_close, m.market_value_amount FROM valuation_daily_index_member m JOIN s ON m.valuation_date = s.start_day), pairs AS (SELECT c.gics_sector_name AS sector_name, l.trading_symbol_code, e.market_value_amount AS end_value, b.market_value_amount AS start_value, e.price_close / b.price_close AS price_factor FROM e JOIN b ON e.company_id = b.company_id JOIN silver_domain_investments.company c ON c.company_id = e.company_id JOIN silver_domain_investments.listing l ON l.listing_id = e.listing_id WHERE c.gics_sector_name IS NOT NULL) , items AS (SELECT trading_symbol_code AS label_name, end_value AS size_value, price_factor - 1 AS change_ratio FROM pairs WHERE sector_name = 'Information Technology'), shared AS (SELECT *, size_value / sum(size_value) OVER () AS share, coalesce(sum(size_value) OVER (ORDER BY size_value DESC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) / sum(size_value) OVER () AS share_before, round(sqrt(count(*) OVER ())) AS row_count FROM items), rowed AS (SELECT *, least(floor(share_before * row_count), row_count - 1) AS row_index FROM shared), row_share AS (SELECT *, sum(share) OVER (PARTITION BY row_index) AS row_total, coalesce(sum(share) OVER (PARTITION BY row_index ORDER BY size_value DESC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS in_row_before FROM rowed), row_top AS (SELECT row_index, coalesce(sum(row_total) OVER (ORDER BY row_index ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS y0, row_total FROM (SELECT DISTINCT row_index, row_total FROM row_share)) SELECT r.label_name, r.change_ratio, r.size_value / 1e12 AS size_value, r.in_row_before / r.row_total AS x0, (r.in_row_before + r.share) / r.row_total AS x1, t.y0, t.y0 + t.row_total AS y1 FROM row_share r JOIN row_top t ON r.row_index = t.row_index ORDER BY r.size_value DESC "
+   ]
+  }
+ ],
+ "pages": [
+  {
+   "name": "probe",
+   "displayName": "Probe",
+   "pageType": "PAGE_TYPE_CANVAS",
+   "layoutVersion": "GRID_V1",
+   "layout": [
+    {
+     "widget": {
+      "name": "sectors",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "ds_sectors",
+         "fields": [
+          {
+           "name": "label_name",
+           "expression": "`label_name`"
+          },
+          {
+           "name": "change_ratio",
+           "expression": "`change_ratio`"
+          },
+          {
+           "name": "size_value",
+           "expression": "`size_value`"
+          },
+          {
+           "name": "x0",
+           "expression": "`x0`"
+          },
+          {
+           "name": "x1",
+           "expression": "`x1`"
+          },
+          {
+           "name": "y0",
+           "expression": "`y0`"
+          },
+          {
+           "name": "y1",
+           "expression": "`y1`"
+          }
+         ],
+         "disaggregated": true
+        }
+       }
+      ],
+      "spec": {
+       "version": 1,
+       "widgetType": "custom-vega-viz",
+       "jsonSpec": {
+        "type": "vega-lite",
+        "spec": "{\"$schema\": \"https://vega.github.io/schema/vega-lite/v6.json\", \"data\": {\"name\": \"databricks_query\"}, \"width\": \"container\", \"height\": \"container\", \"config\": {\"autosize\": {\"type\": \"fit\", \"contains\": \"padding\"}, \"view\": {\"stroke\": null}}, \"transform\": [{\"calculate\": \"toNumber(datum.change_ratio)\", \"as\": \"change_ratio\"}, {\"calculate\": \"toNumber(datum.size_value)\", \"as\": \"size_value\"}, {\"calculate\": \"toNumber(datum.x0)\", \"as\": \"x0\"}, {\"calculate\": \"toNumber(datum.x1)\", \"as\": \"x1\"}, {\"calculate\": \"toNumber(datum.y0)\", \"as\": \"y0\"}, {\"calculate\": \"toNumber(datum.y1)\", \"as\": \"y1\"}, {\"calculate\": \"(toNumber(datum.x0) + toNumber(datum.x1)) / 2\", \"as\": \"cx\"}, {\"calculate\": \"(toNumber(datum.y0) + toNumber(datum.y1)) / 2\", \"as\": \"cy\"}, {\"calculate\": \"(datum.x1 - datum.x0) * (datum.y1 - datum.y0)\", \"as\": \"area\"}, {\"calculate\": \"datum.area > 0.004 ? datum.label_name : ''\", \"as\": \"shown_name\"}, {\"calculate\": \"datum.area > 0.004 ? format(datum.change_ratio, '+.1%') : ''\", \"as\": \"shown_change\"}], \"encoding\": {\"x\": {\"scale\": {\"domain\": [0, 1]}, \"axis\": null}, \"y\": {\"scale\": {\"domain\": [0, 1], \"reverse\": true}, \"axis\": null}}, \"layer\": [{\"mark\": {\"type\": \"rect\", \"stroke\": \"white\", \"strokeWidth\": 2, \"cornerRadius\": 3}, \"encoding\": {\"x\": {\"field\": \"x0\", \"type\": \"quantitative\", \"scale\": {\"domain\": [0, 1]}, \"axis\": null}, \"x2\": {\"field\": \"x1\"}, \"y\": {\"field\": \"y0\", \"type\": \"quantitative\", \"scale\": {\"domain\": [0, 1], \"reverse\": true}, \"axis\": null}, \"y2\": {\"field\": \"y1\"}, \"color\": {\"field\": \"change_ratio\", \"type\": \"quantitative\", \"legend\": null, \"scale\": {\"domain\": [-0.1, 0, 0.1], \"range\": [\"#c0392b\", \"#eeeeee\", \"#1e8449\"], \"clamp\": true}}, \"tooltip\": [{\"field\": \"label_name\", \"title\": \"Name\"}, {\"field\": \"size_value\", \"type\": \"quantitative\", \"format\": \".2f\", \"title\": \"Market value (US$ tn)\"}, {\"field\": \"change_ratio\", \"type\": \"quantitative\", \"format\": \"+.1%\", \"title\": \"30-day change\"}]}}, {\"mark\": {\"type\": \"text\", \"fontWeight\": \"bold\", \"fontSize\": 13, \"dy\": -8}, \"encoding\": {\"x\": {\"field\": \"cx\", \"type\": \"quantitative\"}, \"y\": {\"field\": \"cy\", \"type\": \"quantitative\"}, \"text\": {\"field\": \"shown_name\"}}}, {\"mark\": {\"type\": \"text\", \"fontSize\": 12, \"dy\": 9}, \"encoding\": {\"x\": {\"field\": \"cx\", \"type\": \"quantitative\"}, \"y\": {\"field\": \"cy\", \"type\": \"quantitative\"}, \"text\": {\"field\": \"shown_change\"}}}]}"
+       },
+       "encodings": {
+        "fields": [
+         {
+          "fieldName": "label_name"
+         },
+         {
+          "fieldName": "change_ratio"
+         },
+         {
+          "fieldName": "size_value"
+         },
+         {
+          "fieldName": "x0"
+         },
+         {
+          "fieldName": "x1"
+         },
+         {
+          "fieldName": "y0"
+         },
+         {
+          "fieldName": "y1"
+         }
+        ]
+       },
+       "data": {
+        "queryName": "main_query"
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Sectors, 30-day change"
+       }
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 0,
+      "width": 12,
+      "height": 10
+     }
+    },
+    {
+     "widget": {
+      "name": "companies",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "ds_companies",
+         "fields": [
+          {
+           "name": "label_name",
+           "expression": "`label_name`"
+          },
+          {
+           "name": "change_ratio",
+           "expression": "`change_ratio`"
+          },
+          {
+           "name": "size_value",
+           "expression": "`size_value`"
+          },
+          {
+           "name": "x0",
+           "expression": "`x0`"
+          },
+          {
+           "name": "x1",
+           "expression": "`x1`"
+          },
+          {
+           "name": "y0",
+           "expression": "`y0`"
+          },
+          {
+           "name": "y1",
+           "expression": "`y1`"
+          }
+         ],
+         "disaggregated": true
+        }
+       }
+      ],
+      "spec": {
+       "version": 1,
+       "widgetType": "custom-vega-viz",
+       "jsonSpec": {
+        "type": "vega-lite",
+        "spec": "{\"$schema\": \"https://vega.github.io/schema/vega-lite/v6.json\", \"data\": {\"name\": \"databricks_query\"}, \"width\": \"container\", \"height\": \"container\", \"config\": {\"autosize\": {\"type\": \"fit\", \"contains\": \"padding\"}, \"view\": {\"stroke\": null}}, \"transform\": [{\"calculate\": \"toNumber(datum.change_ratio)\", \"as\": \"change_ratio\"}, {\"calculate\": \"toNumber(datum.size_value)\", \"as\": \"size_value\"}, {\"calculate\": \"toNumber(datum.x0)\", \"as\": \"x0\"}, {\"calculate\": \"toNumber(datum.x1)\", \"as\": \"x1\"}, {\"calculate\": \"toNumber(datum.y0)\", \"as\": \"y0\"}, {\"calculate\": \"toNumber(datum.y1)\", \"as\": \"y1\"}, {\"calculate\": \"(toNumber(datum.x0) + toNumber(datum.x1)) / 2\", \"as\": \"cx\"}, {\"calculate\": \"(toNumber(datum.y0) + toNumber(datum.y1)) / 2\", \"as\": \"cy\"}, {\"calculate\": \"(datum.x1 - datum.x0) * (datum.y1 - datum.y0)\", \"as\": \"area\"}, {\"calculate\": \"datum.area > 0.004 ? datum.label_name : ''\", \"as\": \"shown_name\"}, {\"calculate\": \"datum.area > 0.004 ? format(datum.change_ratio, '+.1%') : ''\", \"as\": \"shown_change\"}], \"encoding\": {\"x\": {\"scale\": {\"domain\": [0, 1]}, \"axis\": null}, \"y\": {\"scale\": {\"domain\": [0, 1], \"reverse\": true}, \"axis\": null}}, \"layer\": [{\"mark\": {\"type\": \"rect\", \"stroke\": \"white\", \"strokeWidth\": 2, \"cornerRadius\": 3}, \"encoding\": {\"x\": {\"field\": \"x0\", \"type\": \"quantitative\", \"scale\": {\"domain\": [0, 1]}, \"axis\": null}, \"x2\": {\"field\": \"x1\"}, \"y\": {\"field\": \"y0\", \"type\": \"quantitative\", \"scale\": {\"domain\": [0, 1], \"reverse\": true}, \"axis\": null}, \"y2\": {\"field\": \"y1\"}, \"color\": {\"field\": \"change_ratio\", \"type\": \"quantitative\", \"legend\": null, \"scale\": {\"domain\": [-0.1, 0, 0.1], \"range\": [\"#c0392b\", \"#eeeeee\", \"#1e8449\"], \"clamp\": true}}, \"tooltip\": [{\"field\": \"label_name\", \"title\": \"Name\"}, {\"field\": \"size_value\", \"type\": \"quantitative\", \"format\": \".2f\", \"title\": \"Market value (US$ tn)\"}, {\"field\": \"change_ratio\", \"type\": \"quantitative\", \"format\": \"+.1%\", \"title\": \"30-day change\"}]}}, {\"mark\": {\"type\": \"text\", \"fontWeight\": \"bold\", \"fontSize\": 13, \"dy\": -8}, \"encoding\": {\"x\": {\"field\": \"cx\", \"type\": \"quantitative\"}, \"y\": {\"field\": \"cy\", \"type\": \"quantitative\"}, \"text\": {\"field\": \"shown_name\"}}}, {\"mark\": {\"type\": \"text\", \"fontSize\": 12, \"dy\": 9}, \"encoding\": {\"x\": {\"field\": \"cx\", \"type\": \"quantitative\"}, \"y\": {\"field\": \"cy\", \"type\": \"quantitative\"}, \"text\": {\"field\": \"shown_change\"}}}]}"
+       },
+       "encodings": {
+        "fields": [
+         {
+          "fieldName": "label_name"
+         },
+         {
+          "fieldName": "change_ratio"
+         },
+         {
+          "fieldName": "size_value"
+         },
+         {
+          "fieldName": "x0"
+         },
+         {
+          "fieldName": "x1"
+         },
+         {
+          "fieldName": "y0"
+         },
+         {
+          "fieldName": "y1"
+         }
+        ]
+       },
+       "data": {
+        "queryName": "main_query"
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Information Technology companies, 30-day change"
+       }
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 10,
+      "width": 12,
+      "height": 10
+     }
+    }
+   ]
+  }
+ ]
+}

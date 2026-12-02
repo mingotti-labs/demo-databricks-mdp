@@ -1,0 +1,20 @@
+Probe V1 (2026-12-02, dev, profile DEFAULT): full Vega treemap in an AI/BI custom-vega-viz widget.
+- `databricks lakeview create` accepted the dashboard (id 01f1edc9d54a104da4308f18d3b5b55e) and `lakeview get`
+  returned jsonSpec.type = "vega" unchanged.
+- Opened in the UI: "The imported widget definition was invalid so it changed to the default. Here are the
+  details: spec/jsonSpec/type must be equal to constant". Only "vega-lite" is accepted; the check runs at render.
+- Dashboard trashed after the result.
+- Data note (not checked): the 30-day change uses price_close; IT -16%, Communication Services -14% look large,
+  a split in the window would distort them.
+
+Probe V2 (2026-12-02): treemap laid out in SQL (rows of tiles), drawn by Vega-Lite rect x/x2/y/y2: renders (user).
+Probe V3 (2026-12-02, dashboard 01f1ee22e8311ec993a96d78eee58ef5): period parameter recolours the map (user);
+clicking a sector tile (databricks_mark_selection on sector_name, layered spec with text labels) cross-filters the
+company map on the same dataset (user). Vega-Lite `href` channel refused: "Disallowed feature: The `href` encoding
+channel is not allowed in custom Vega-Lite." Table column `"link": {"templatedURL": ...}` is silently dropped on save
+(lakeview get shows no link); `displayAs: "link"` + `linkUrlTemplate` / `linkTextTemplate` / `linkTitleTemplate` /
+`linkOpenInNewTab` is kept. Clicking a table row cross-filters the whole dataset (all the maps empty out).
+Probe V3 links (2026-12-02): with the kept link format, neither link worked in the published dashboard (user: "the
+links do not work"): not the absolute link to the real dev dashboard, not the relative one to the stand-in page.
+Decision: no links; the user picks the company on Company Deep Dive. Probe dashboards (V2 01f1edcad12a147088a1f5559f888909,
+V3 01f1ee22e8311ec993a96d78eee58ef5) trashed.
