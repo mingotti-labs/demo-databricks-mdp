@@ -52,7 +52,7 @@
       "name": "ds_answers",
       "displayName": "Answers of the day",
       "queryLines": [
-        "WITH asof AS (SELECT max(signal_date) AS day FROM monitor_daily_signal WHERE monitor_code = 'market_climate' AND signal_code = 'climate' AND signal_date <= coalesce(:as_of_date, DATE '9999-12-31')) SELECT s.lens_name, s.lens_code, s.signal_name, s.signal_code, CASE WHEN s.is_yes THEN 'Yes' ELSE 'No' END AS answer_text, s.band_code, s.measured_value, s.threshold_value, s.reason_text FROM monitor_daily_signal s JOIN asof a ON s.signal_date = a.day WHERE s.monitor_code = 'market_climate' AND s.signal_code <> 'climate' ORDER BY s.lens_code, s.signal_code "
+        "WITH asof AS (SELECT max(signal_date) AS day FROM monitor_daily_signal WHERE monitor_code = 'market_climate' AND signal_code = 'climate' AND signal_date <= coalesce(:as_of_date, DATE '9999-12-31')) SELECT s.lens_name, s.lens_code, s.signal_name, s.signal_code, s.signal_date AS measured_date, CASE WHEN s.is_yes THEN 'Yes' ELSE 'No' END AS answer_text, s.band_code, s.measured_value, s.threshold_value, s.reason_text FROM monitor_daily_signal s JOIN asof a ON s.signal_date = a.day WHERE s.monitor_code = 'market_climate' AND s.signal_code <> 'climate' ORDER BY s.lens_code, s.signal_code "
       ],
       "parameters": [
         {
@@ -573,12 +573,112 @@
           }
         }
       ]
+    },
+    {
+      "name": "ds_market_map",
+      "displayName": "Sector and company map",
+      "queryLines": [
+        "WITH d AS (SELECT max(valuation_date) AS end_day FROM valuation_daily_index_member WHERE valuation_date <= coalesce(:as_of_date, DATE '9999-12-31')), s AS (SELECT coalesce(max(CASE WHEN valuation_date <= CASE :window_code WHEN '1W' THEN date_sub(d.end_day, 7) WHEN '3M' THEN add_months(d.end_day, -3) WHEN '6M' THEN add_months(d.end_day, -6) WHEN '12M' THEN add_months(d.end_day, -12) WHEN 'YTD' THEN date_sub(date_trunc('YEAR', d.end_day), 1) ELSE date_sub(d.end_day, 30) END THEN valuation_date END), min(valuation_date)) AS start_day FROM valuation_daily_index_member CROSS JOIN d), e AS (SELECT m.company_id, m.listing_id, m.price_date, m.market_value_amount, m.is_used, m.earnings_ten_year_average_inflation_adjusted_amount AS earnings, m.price_earnings_ten_year_average_inflation_adjusted_ratio AS pe_ratio FROM valuation_daily_index_member m JOIN d ON m.valuation_date = d.end_day), b AS (SELECT m.listing_id, m.price_date, m.market_value_amount FROM valuation_daily_index_member m JOIN s ON m.valuation_date = s.start_day), pairs AS (SELECT c.gics_sector_name AS sector_name, c.company_name, l.trading_symbol_code, e.market_value_amount AS end_value, b.market_value_amount AS start_value, e.is_used, e.earnings, e.pe_ratio, pe.price_close_adjusted / pb.price_close_adjusted AS price_factor FROM e JOIN b ON e.listing_id = b.listing_id JOIN silver_domain_investments.price_daily pe ON pe.listing_id = e.listing_id AND pe.price_date = e.price_date JOIN silver_domain_investments.price_daily pb ON pb.listing_id = b.listing_id AND pb.price_date = b.price_date JOIN silver_domain_investments.company c ON c.company_id = e.company_id JOIN silver_domain_investments.listing l ON l.listing_id = e.listing_id WHERE c.gics_sector_name IS NOT NULL AND e.market_value_amount > 0 AND b.market_value_amount > 0 AND pb.price_close_adjusted > 0) , items AS ( SELECT 'sector' AS level_code, 'all' AS group_key, sector_name, sector_name AS label_name, CAST(NULL AS STRING) AS company_name, sum(end_value) AS size_value, sum(start_value * price_factor) / sum(start_value) - 1 AS change_ratio, CASE WHEN sum(CASE WHEN is_used THEN earnings END) > 0 THEN sum(CASE WHEN is_used THEN end_value END) / sum(CASE WHEN is_used THEN earnings END) END AS pe_ratio FROM pairs GROUP BY sector_name UNION ALL SELECT 'company' AS level_code, sector_name AS group_key, sector_name, trading_symbol_code AS label_name, company_name, end_value AS size_value, price_factor - 1 AS change_ratio, pe_ratio FROM pairs ), ranked AS (SELECT *, size_value / sum(size_value) OVER g AS share, row_number() OVER (PARTITION BY level_code, group_key ORDER BY size_value DESC) AS item_rank, greatest(2, round(sqrt(count(*) OVER g))) AS row_count FROM items WINDOW g AS (PARTITION BY level_code, group_key)), top AS (SELECT *, sum(CASE WHEN item_rank <= 3 THEN share ELSE 0 END) OVER (PARTITION BY level_code, group_key) AS top_share, coalesce(sum(CASE WHEN item_rank > 3 THEN share END) OVER (PARTITION BY level_code, group_key ORDER BY item_rank ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS rest_before FROM ranked), rowed AS (SELECT *, CASE WHEN item_rank <= 3 THEN 0 ELSE 1 + least(floor(rest_before / (1 - top_share) * (row_count - 1)), row_count - 2) END AS row_index FROM top), row_share AS (SELECT *, sum(share) OVER (PARTITION BY level_code, group_key, row_index) AS row_total, coalesce(sum(share) OVER (PARTITION BY level_code, group_key, row_index ORDER BY item_rank ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS in_row_before FROM rowed), row_top AS (SELECT level_code, group_key, row_index, row_total, coalesce(sum(row_total) OVER (PARTITION BY level_code, group_key ORDER BY row_index ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS y0 FROM (SELECT DISTINCT level_code, group_key, row_index, row_total FROM row_share)) SELECT r.level_code, r.sector_name, r.label_name, r.company_name, r.change_ratio, r.pe_ratio, r.size_value / 1e12 AS size_value, r.in_row_before / r.row_total AS x0, (r.in_row_before + r.share) / r.row_total AS x1, t.y0, t.y0 + t.row_total AS y1 FROM row_share r JOIN row_top t USING (level_code, group_key, row_index) ORDER BY r.level_code DESC, r.size_value DESC "
+      ],
+      "parameters": [
+        {
+          "keyword": "as_of_date",
+          "displayName": "As of date",
+          "dataType": "DATE",
+          "defaultSelection": {
+            "values": {
+              "dataType": "DATE",
+              "values": [
+                {
+                  "value": "now/d"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "keyword": "window_code",
+          "displayName": "Period",
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "30D"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "ds_sector_map",
+      "displayName": "Companies of the chosen sector, map",
+      "queryLines": [
+        "WITH d AS (SELECT max(valuation_date) AS end_day FROM valuation_daily_index_member WHERE valuation_date <= coalesce(:as_of_date, DATE '9999-12-31')), s AS (SELECT coalesce(max(CASE WHEN valuation_date <= CASE :window_code WHEN '1W' THEN date_sub(d.end_day, 7) WHEN '3M' THEN add_months(d.end_day, -3) WHEN '6M' THEN add_months(d.end_day, -6) WHEN '12M' THEN add_months(d.end_day, -12) WHEN 'YTD' THEN date_sub(date_trunc('YEAR', d.end_day), 1) ELSE date_sub(d.end_day, 30) END THEN valuation_date END), min(valuation_date)) AS start_day FROM valuation_daily_index_member CROSS JOIN d), e AS (SELECT m.company_id, m.listing_id, m.price_date, m.market_value_amount, m.is_used, m.earnings_ten_year_average_inflation_adjusted_amount AS earnings, m.price_earnings_ten_year_average_inflation_adjusted_ratio AS pe_ratio FROM valuation_daily_index_member m JOIN d ON m.valuation_date = d.end_day), b AS (SELECT m.listing_id, m.price_date, m.market_value_amount FROM valuation_daily_index_member m JOIN s ON m.valuation_date = s.start_day), pairs AS (SELECT c.gics_sector_name AS sector_name, c.company_name, l.trading_symbol_code, e.market_value_amount AS end_value, b.market_value_amount AS start_value, e.is_used, e.earnings, e.pe_ratio, pe.price_close_adjusted / pb.price_close_adjusted AS price_factor FROM e JOIN b ON e.listing_id = b.listing_id JOIN silver_domain_investments.price_daily pe ON pe.listing_id = e.listing_id AND pe.price_date = e.price_date JOIN silver_domain_investments.price_daily pb ON pb.listing_id = b.listing_id AND pb.price_date = b.price_date JOIN silver_domain_investments.company c ON c.company_id = e.company_id JOIN silver_domain_investments.listing l ON l.listing_id = e.listing_id WHERE c.gics_sector_name IS NOT NULL AND e.market_value_amount > 0 AND b.market_value_amount > 0 AND pb.price_close_adjusted > 0) , items AS ( SELECT 'company' AS level_code, sector_name AS group_key, sector_name, trading_symbol_code AS label_name, company_name, end_value AS size_value, price_factor - 1 AS change_ratio, pe_ratio FROM pairs WHERE sector_name = :sector_name), ranked AS (SELECT *, size_value / sum(size_value) OVER g AS share, row_number() OVER (PARTITION BY level_code, group_key ORDER BY size_value DESC) AS item_rank, greatest(2, round(sqrt(count(*) OVER g))) AS row_count FROM items WINDOW g AS (PARTITION BY level_code, group_key)), top AS (SELECT *, sum(CASE WHEN item_rank <= 3 THEN share ELSE 0 END) OVER (PARTITION BY level_code, group_key) AS top_share, coalesce(sum(CASE WHEN item_rank > 3 THEN share END) OVER (PARTITION BY level_code, group_key ORDER BY item_rank ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS rest_before FROM ranked), rowed AS (SELECT *, CASE WHEN item_rank <= 3 THEN 0 ELSE 1 + least(floor(rest_before / (1 - top_share) * (row_count - 1)), row_count - 2) END AS row_index FROM top), row_share AS (SELECT *, sum(share) OVER (PARTITION BY level_code, group_key, row_index) AS row_total, coalesce(sum(share) OVER (PARTITION BY level_code, group_key, row_index ORDER BY item_rank ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS in_row_before FROM rowed), row_top AS (SELECT level_code, group_key, row_index, row_total, coalesce(sum(row_total) OVER (PARTITION BY level_code, group_key ORDER BY row_index ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS y0 FROM (SELECT DISTINCT level_code, group_key, row_index, row_total FROM row_share)) SELECT r.level_code, r.sector_name, r.label_name, r.company_name, r.change_ratio, r.pe_ratio, r.size_value / 1e12 AS size_value, r.in_row_before / r.row_total AS x0, (r.in_row_before + r.share) / r.row_total AS x1, t.y0, t.y0 + t.row_total AS y1 FROM row_share r JOIN row_top t USING (level_code, group_key, row_index) ORDER BY r.level_code DESC, r.size_value DESC "
+      ],
+      "parameters": [
+        {
+          "keyword": "as_of_date",
+          "displayName": "As of date",
+          "dataType": "DATE",
+          "defaultSelection": {
+            "values": {
+              "dataType": "DATE",
+              "values": [
+                {
+                  "value": "now/d"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "keyword": "sector_name",
+          "displayName": "Sector",
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "Information Technology"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "keyword": "window_code",
+          "displayName": "Period",
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "30D"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "ds_map_periods",
+      "displayName": "Map periods",
+      "queryLines": [
+        "SELECT * FROM VALUES ('1W', '1 week', 0), ('30D', '30 days', 1), ('3M', '3 months', 2), ('6M', '6 months', 3), ('12M', '12 months', 4), ('YTD', 'Year to date', 5) AS t(window_code, window_name, window_order) ORDER BY window_order "
+      ]
     }
   ],
   "pages": [
     {
       "name": "climate",
-      "displayName": "Market Climate Monitor",
+      "displayName": "Overview",
       "pageType": "PAGE_TYPE_CANVAS",
       "layoutVersion": "GRID_V1",
       "layout": [
@@ -599,7 +699,7 @@
                 "- Yellow (1 yes): buy and hold\n",
                 "- Green (0 yes): strong buy\n",
                 "\n",
-                "Change the date at the top and the history range above the charts. The other pages show the numbers behind the valuation answer."
+                "Change the date at the top and the history range above the charts. The Climate Deep Dive shows the numbers behind the valuation answer, with a map of the sectors and companies; the Sector and Company Deep Dives look at one sector or one company."
               ]
             }
           },
@@ -1147,6 +1247,10 @@
                       "expression": "`signal_name`"
                     },
                     {
+                      "name": "measured_date",
+                      "expression": "`measured_date`"
+                    },
+                    {
                       "name": "answer_text",
                       "expression": "`answer_text`"
                     },
@@ -1184,6 +1288,11 @@
                   {
                     "fieldName": "signal_name",
                     "displayName": "Question",
+                    "alignContent": "left"
+                  },
+                  {
+                    "fieldName": "measured_date",
+                    "displayName": "Measured on",
                     "alignContent": "left"
                   },
                   {
@@ -1514,6 +1623,304 @@
         },
         {
           "widget": {
+            "name": "filter-period-climate",
+            "queries": [
+              {
+                "name": "q_ds_map_periods_window_code",
+                "query": {
+                  "datasetName": "ds_map_periods",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "name": "window_code",
+                      "expression": "`window_code`"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "q_ds_market_map_window_code",
+                "query": {
+                  "datasetName": "ds_market_map",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "name": "window_code",
+                      "keyword": "window_code"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-single-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "window_code",
+                    "displayName": "Period (the map)",
+                    "queryName": "q_ds_map_periods_window_code"
+                  },
+                  {
+                    "parameterName": "window_code",
+                    "queryName": "q_ds_market_map_window_code"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Period (the map)"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 3,
+            "width": 6,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "sector-map",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_market_map",
+                  "fields": [
+                    {
+                      "name": "level_code",
+                      "expression": "`level_code`"
+                    },
+                    {
+                      "name": "sector_name",
+                      "expression": "`sector_name`"
+                    },
+                    {
+                      "name": "label_name",
+                      "expression": "`label_name`"
+                    },
+                    {
+                      "name": "company_name",
+                      "expression": "`company_name`"
+                    },
+                    {
+                      "name": "change_ratio",
+                      "expression": "`change_ratio`"
+                    },
+                    {
+                      "name": "pe_ratio",
+                      "expression": "`pe_ratio`"
+                    },
+                    {
+                      "name": "size_value",
+                      "expression": "`size_value`"
+                    },
+                    {
+                      "name": "x0",
+                      "expression": "`x0`"
+                    },
+                    {
+                      "name": "x1",
+                      "expression": "`x1`"
+                    },
+                    {
+                      "name": "y0",
+                      "expression": "`y0`"
+                    },
+                    {
+                      "name": "y1",
+                      "expression": "`y1`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 1,
+              "widgetType": "custom-vega-viz",
+              "jsonSpec": {
+                "type": "vega-lite",
+                "spec": "{\"$schema\": \"https://vega.github.io/schema/vega-lite/v6.json\", \"data\": {\"name\": \"databricks_query\"}, \"width\": \"container\", \"height\": \"container\", \"config\": {\"autosize\": {\"type\": \"fit\", \"contains\": \"padding\"}, \"view\": {\"stroke\": null}}, \"transform\": [{\"filter\": \"datum.level_code == 'sector'\"}, {\"calculate\": \"toNumber(datum.change_ratio)\", \"as\": \"change_ratio\"}, {\"calculate\": \"toNumber(datum.size_value)\", \"as\": \"size_value\"}, {\"calculate\": \"toNumber(datum.x0)\", \"as\": \"x0\"}, {\"calculate\": \"toNumber(datum.x1)\", \"as\": \"x1\"}, {\"calculate\": \"toNumber(datum.y0)\", \"as\": \"y0\"}, {\"calculate\": \"toNumber(datum.y1)\", \"as\": \"y1\"}, {\"calculate\": \"datum.pe_ratio == null || datum.pe_ratio === '' ? null : toNumber(datum.pe_ratio)\", \"as\": \"pe_ratio\"}, {\"calculate\": \"(datum.x0 + datum.x1) / 2\", \"as\": \"cx\"}, {\"calculate\": \"(datum.y0 + datum.y1) / 2\", \"as\": \"cy\"}, {\"calculate\": \"(datum.x1 - datum.x0) * (datum.y1 - datum.y0)\", \"as\": \"area\"}, {\"calculate\": \"datum.area > 0.004 ? datum.label_name : ''\", \"as\": \"shown_name\"}, {\"calculate\": \"datum.area > 0.004 ? format(datum.change_ratio, '+.1%') : ''\", \"as\": \"shown_change\"}, {\"calculate\": \"datum.area > 0.006 ? (datum.pe_ratio == null ? 'P/E n/a' : 'P/E ' + format(datum.pe_ratio, '.1f')) : ''\", \"as\": \"shown_pe\"}], \"encoding\": {\"x\": {\"scale\": {\"domain\": [0, 1]}, \"axis\": null}, \"y\": {\"scale\": {\"domain\": [0, 1], \"reverse\": true}, \"axis\": null}}, \"layer\": [{\"mark\": {\"type\": \"rect\", \"stroke\": \"white\", \"strokeWidth\": 2, \"cornerRadius\": 3, \"cursor\": \"pointer\"}, \"encoding\": {\"x\": {\"field\": \"x0\", \"type\": \"quantitative\", \"scale\": {\"domain\": [0, 1]}, \"axis\": null}, \"x2\": {\"field\": \"x1\"}, \"y\": {\"field\": \"y0\", \"type\": \"quantitative\", \"scale\": {\"domain\": [0, 1], \"reverse\": true}, \"axis\": null}, \"y2\": {\"field\": \"y1\"}, \"color\": {\"field\": \"change_ratio\", \"type\": \"quantitative\", \"legend\": null, \"scale\": {\"domain\": [-0.1, 0, 0.1], \"range\": [\"#c0392b\", \"#eeeeee\", \"#1e8449\"], \"clamp\": true}}, \"tooltip\": [{\"field\": \"label_name\", \"title\": \"Name\"}, {\"field\": \"company_name\", \"title\": \"Company\"}, {\"field\": \"size_value\", \"type\": \"quantitative\", \"format\": \".2f\", \"title\": \"Market value (US$ trillion)\"}, {\"field\": \"change_ratio\", \"type\": \"quantitative\", \"format\": \"+.1%\", \"title\": \"Price change (adjusted)\"}, {\"field\": \"pe_ratio\", \"type\": \"quantitative\", \"format\": \".1f\", \"title\": \"P/E (10-year adjusted earnings)\"}]}, \"params\": [{\"name\": \"databricks_mark_selection\", \"select\": {\"type\": \"point\", \"fields\": [\"sector_name\"]}}]}, {\"mark\": {\"type\": \"text\", \"fontWeight\": \"bold\", \"fontSize\": 13, \"dy\": -14}, \"encoding\": {\"x\": {\"field\": \"cx\", \"type\": \"quantitative\"}, \"y\": {\"field\": \"cy\", \"type\": \"quantitative\"}, \"text\": {\"field\": \"shown_name\"}}}, {\"mark\": {\"type\": \"text\", \"fontSize\": 12, \"dy\": 2}, \"encoding\": {\"x\": {\"field\": \"cx\", \"type\": \"quantitative\"}, \"y\": {\"field\": \"cy\", \"type\": \"quantitative\"}, \"text\": {\"field\": \"shown_change\"}}}, {\"mark\": {\"type\": \"text\", \"fontSize\": 11, \"dy\": 16, \"opacity\": 0.8}, \"encoding\": {\"x\": {\"field\": \"cx\", \"type\": \"quantitative\"}, \"y\": {\"field\": \"cy\", \"type\": \"quantitative\"}, \"text\": {\"field\": \"shown_pe\"}}}]}"
+              },
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "level_code"
+                  },
+                  {
+                    "fieldName": "sector_name"
+                  },
+                  {
+                    "fieldName": "label_name"
+                  },
+                  {
+                    "fieldName": "company_name"
+                  },
+                  {
+                    "fieldName": "change_ratio"
+                  },
+                  {
+                    "fieldName": "pe_ratio"
+                  },
+                  {
+                    "fieldName": "size_value"
+                  },
+                  {
+                    "fieldName": "x0"
+                  },
+                  {
+                    "fieldName": "x1"
+                  },
+                  {
+                    "fieldName": "y0"
+                  },
+                  {
+                    "fieldName": "y1"
+                  }
+                ]
+              },
+              "data": {
+                "queryName": "main_query"
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Sectors: tile size is market value, colour the price change over the period (click a sector)",
+                "showDescription": true,
+                "description": "Only members with a market value are drawn. P/E is the market value over the 10-year inflation-adjusted earnings."
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 5,
+            "width": 12,
+            "height": 9
+          }
+        },
+        {
+          "widget": {
+            "name": "company-map",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_market_map",
+                  "fields": [
+                    {
+                      "name": "level_code",
+                      "expression": "`level_code`"
+                    },
+                    {
+                      "name": "sector_name",
+                      "expression": "`sector_name`"
+                    },
+                    {
+                      "name": "label_name",
+                      "expression": "`label_name`"
+                    },
+                    {
+                      "name": "company_name",
+                      "expression": "`company_name`"
+                    },
+                    {
+                      "name": "change_ratio",
+                      "expression": "`change_ratio`"
+                    },
+                    {
+                      "name": "pe_ratio",
+                      "expression": "`pe_ratio`"
+                    },
+                    {
+                      "name": "size_value",
+                      "expression": "`size_value`"
+                    },
+                    {
+                      "name": "x0",
+                      "expression": "`x0`"
+                    },
+                    {
+                      "name": "x1",
+                      "expression": "`x1`"
+                    },
+                    {
+                      "name": "y0",
+                      "expression": "`y0`"
+                    },
+                    {
+                      "name": "y1",
+                      "expression": "`y1`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 1,
+              "widgetType": "custom-vega-viz",
+              "jsonSpec": {
+                "type": "vega-lite",
+                "spec": "{\"$schema\": \"https://vega.github.io/schema/vega-lite/v6.json\", \"data\": {\"name\": \"databricks_query\"}, \"width\": \"container\", \"height\": \"container\", \"config\": {\"autosize\": {\"type\": \"fit\", \"contains\": \"padding\"}, \"view\": {\"stroke\": null}}, \"layer\": [{\"transform\": [{\"filter\": \"datum.level_code == 'company'\"}, {\"joinaggregate\": [{\"op\": \"distinct\", \"field\": \"sector_name\", \"as\": \"sector_count\"}]}, {\"filter\": \"datum.sector_count == 1\"}, {\"calculate\": \"toNumber(datum.change_ratio)\", \"as\": \"change_ratio\"}, {\"calculate\": \"toNumber(datum.size_value)\", \"as\": \"size_value\"}, {\"calculate\": \"toNumber(datum.x0)\", \"as\": \"x0\"}, {\"calculate\": \"toNumber(datum.x1)\", \"as\": \"x1\"}, {\"calculate\": \"toNumber(datum.y0)\", \"as\": \"y0\"}, {\"calculate\": \"toNumber(datum.y1)\", \"as\": \"y1\"}, {\"calculate\": \"datum.pe_ratio == null || datum.pe_ratio === '' ? null : toNumber(datum.pe_ratio)\", \"as\": \"pe_ratio\"}, {\"calculate\": \"(datum.x0 + datum.x1) / 2\", \"as\": \"cx\"}, {\"calculate\": \"(datum.y0 + datum.y1) / 2\", \"as\": \"cy\"}, {\"calculate\": \"(datum.x1 - datum.x0) * (datum.y1 - datum.y0)\", \"as\": \"area\"}, {\"calculate\": \"datum.area > 0.004 ? datum.label_name : ''\", \"as\": \"shown_name\"}, {\"calculate\": \"datum.area > 0.004 ? format(datum.change_ratio, '+.1%') : ''\", \"as\": \"shown_change\"}, {\"calculate\": \"datum.area > 0.006 ? (datum.pe_ratio == null ? 'P/E n/a' : 'P/E ' + format(datum.pe_ratio, '.1f')) : ''\", \"as\": \"shown_pe\"}], \"encoding\": {\"x\": {\"scale\": {\"domain\": [0, 1]}, \"axis\": null}, \"y\": {\"scale\": {\"domain\": [0, 1], \"reverse\": true}, \"axis\": null}}, \"layer\": [{\"mark\": {\"type\": \"rect\", \"stroke\": \"white\", \"strokeWidth\": 2, \"cornerRadius\": 3}, \"encoding\": {\"x\": {\"field\": \"x0\", \"type\": \"quantitative\", \"scale\": {\"domain\": [0, 1]}, \"axis\": null}, \"x2\": {\"field\": \"x1\"}, \"y\": {\"field\": \"y0\", \"type\": \"quantitative\", \"scale\": {\"domain\": [0, 1], \"reverse\": true}, \"axis\": null}, \"y2\": {\"field\": \"y1\"}, \"color\": {\"field\": \"change_ratio\", \"type\": \"quantitative\", \"legend\": null, \"scale\": {\"domain\": [-0.1, 0, 0.1], \"range\": [\"#c0392b\", \"#eeeeee\", \"#1e8449\"], \"clamp\": true}}, \"tooltip\": [{\"field\": \"label_name\", \"title\": \"Name\"}, {\"field\": \"company_name\", \"title\": \"Company\"}, {\"field\": \"size_value\", \"type\": \"quantitative\", \"format\": \".2f\", \"title\": \"Market value (US$ trillion)\"}, {\"field\": \"change_ratio\", \"type\": \"quantitative\", \"format\": \"+.1%\", \"title\": \"Price change (adjusted)\"}, {\"field\": \"pe_ratio\", \"type\": \"quantitative\", \"format\": \".1f\", \"title\": \"P/E (10-year adjusted earnings)\"}]}}, {\"mark\": {\"type\": \"text\", \"fontWeight\": \"bold\", \"fontSize\": 13, \"dy\": -14}, \"encoding\": {\"x\": {\"field\": \"cx\", \"type\": \"quantitative\"}, \"y\": {\"field\": \"cy\", \"type\": \"quantitative\"}, \"text\": {\"field\": \"shown_name\"}}}, {\"mark\": {\"type\": \"text\", \"fontSize\": 12, \"dy\": 2}, \"encoding\": {\"x\": {\"field\": \"cx\", \"type\": \"quantitative\"}, \"y\": {\"field\": \"cy\", \"type\": \"quantitative\"}, \"text\": {\"field\": \"shown_change\"}}}, {\"mark\": {\"type\": \"text\", \"fontSize\": 11, \"dy\": 16, \"opacity\": 0.8}, \"encoding\": {\"x\": {\"field\": \"cx\", \"type\": \"quantitative\"}, \"y\": {\"field\": \"cy\", \"type\": \"quantitative\"}, \"text\": {\"field\": \"shown_pe\"}}}]}, {\"transform\": [{\"filter\": \"datum.level_code == 'company'\"}, {\"joinaggregate\": [{\"op\": \"distinct\", \"field\": \"sector_name\", \"as\": \"sector_count\"}]}, {\"filter\": \"datum.sector_count > 1\"}, {\"aggregate\": [{\"op\": \"count\", \"as\": \"n\"}]}], \"mark\": {\"type\": \"text\", \"fontSize\": 14}, \"encoding\": {\"text\": {\"value\": \"Click a sector in the map above to see its companies\"}}}]}"
+              },
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "level_code"
+                  },
+                  {
+                    "fieldName": "sector_name"
+                  },
+                  {
+                    "fieldName": "label_name"
+                  },
+                  {
+                    "fieldName": "company_name"
+                  },
+                  {
+                    "fieldName": "change_ratio"
+                  },
+                  {
+                    "fieldName": "pe_ratio"
+                  },
+                  {
+                    "fieldName": "size_value"
+                  },
+                  {
+                    "fieldName": "x0"
+                  },
+                  {
+                    "fieldName": "x1"
+                  },
+                  {
+                    "fieldName": "y0"
+                  },
+                  {
+                    "fieldName": "y1"
+                  }
+                ]
+              },
+              "data": {
+                "queryName": "main_query"
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Companies of the clicked sector"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 14,
+            "width": 12,
+            "height": 9
+          }
+        },
+        {
+          "widget": {
             "name": "index-day",
             "queries": [
               {
@@ -1678,7 +2085,7 @@
           },
           "position": {
             "x": 0,
-            "y": 3,
+            "y": 23,
             "width": 12,
             "height": 3
           }
@@ -1808,7 +2215,7 @@
           },
           "position": {
             "x": 0,
-            "y": 6,
+            "y": 26,
             "width": 12,
             "height": 3
           }
@@ -1824,7 +2231,7 @@
           },
           "position": {
             "x": 0,
-            "y": 9,
+            "y": 29,
             "width": 12,
             "height": 1
           }
@@ -1956,7 +2363,7 @@
           },
           "position": {
             "x": 0,
-            "y": 10,
+            "y": 30,
             "width": 6,
             "height": 8
           }
@@ -2088,7 +2495,7 @@
           },
           "position": {
             "x": 6,
-            "y": 10,
+            "y": 30,
             "width": 6,
             "height": 8
           }
@@ -2104,7 +2511,7 @@
           },
           "position": {
             "x": 0,
-            "y": 18,
+            "y": 38,
             "width": 12,
             "height": 1
           }
@@ -2174,7 +2581,7 @@
           },
           "position": {
             "x": 0,
-            "y": 19,
+            "y": 39,
             "width": 12,
             "height": 6
           }
@@ -2190,7 +2597,7 @@
           },
           "position": {
             "x": 0,
-            "y": 25,
+            "y": 45,
             "width": 12,
             "height": 1
           }
@@ -2233,7 +2640,7 @@
           },
           "position": {
             "x": 0,
-            "y": 26,
+            "y": 46,
             "width": 6,
             "height": 2
           }
@@ -2276,7 +2683,7 @@
           },
           "position": {
             "x": 6,
-            "y": 26,
+            "y": 46,
             "width": 6,
             "height": 2
           }
@@ -2474,9 +2881,747 @@
           },
           "position": {
             "x": 0,
-            "y": 28,
+            "y": 48,
             "width": 12,
             "height": 10
+          }
+        }
+      ]
+    },
+    {
+      "name": "sector-deep-dive",
+      "displayName": "Sector Deep Dive",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "sector-title",
+            "multilineTextboxSpec": {
+              "lines": [
+                "# Sector Deep Dive\n",
+                "\n",
+                "Sector P/E = the sector's market value over its 10-year inflation-adjusted earnings. Index P/E without the sector shows how much the sector lifts or lowers the index ratio. Sectors are today's sectors (GICS), applied to every day."
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "sectors",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_sectors",
+                  "fields": [
+                    {
+                      "name": "sector_name",
+                      "expression": "`sector_name`"
+                    },
+                    {
+                      "name": "member_count",
+                      "expression": "`member_count`"
+                    },
+                    {
+                      "name": "market_value_trillion",
+                      "expression": "`market_value_trillion`"
+                    },
+                    {
+                      "name": "market_value_share_ratio",
+                      "expression": "`market_value_share_ratio`"
+                    },
+                    {
+                      "name": "sector_pe",
+                      "expression": "`sector_pe`"
+                    },
+                    {
+                      "name": "pe_without_sector",
+                      "expression": "`pe_without_sector`"
+                    },
+                    {
+                      "name": "pe_index",
+                      "expression": "`pe_index`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "sector_name",
+                    "displayName": "Sector",
+                    "alignContent": "left"
+                  },
+                  {
+                    "fieldName": "member_count",
+                    "displayName": "Members used",
+                    "alignContent": "left",
+                    "format": {
+                      "type": "number",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 0
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "market_value_trillion",
+                    "displayName": "Market value (US$ trillion)",
+                    "alignContent": "left",
+                    "format": {
+                      "type": "number",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "market_value_share_ratio",
+                    "displayName": "Share of market value",
+                    "alignContent": "left",
+                    "format": {
+                      "type": "number-percent",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "sector_pe",
+                    "displayName": "Sector P/E",
+                    "alignContent": "left",
+                    "format": {
+                      "type": "number",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "pe_without_sector",
+                    "displayName": "Index P/E without the sector",
+                    "alignContent": "left",
+                    "format": {
+                      "type": "number",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "pe_index",
+                    "displayName": "Index P/E",
+                    "alignContent": "left",
+                    "format": {
+                      "type": "number",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 2
+                      }
+                    }
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Every sector on the day"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 3,
+            "width": 12,
+            "height": 7
+          }
+        },
+        {
+          "widget": {
+            "name": "sector-pe",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_sectors",
+                  "fields": [
+                    {
+                      "name": "sector_name",
+                      "expression": "`sector_name`"
+                    },
+                    {
+                      "name": "sector_pe",
+                      "expression": "`sector_pe`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 1,
+              "widgetType": "custom-vega-viz",
+              "jsonSpec": {
+                "type": "vega-lite",
+                "spec": "{\"$schema\": \"https://vega.github.io/schema/vega-lite/v6.json\", \"data\": {\"name\": \"databricks_query\"}, \"width\": \"container\", \"height\": \"container\", \"config\": {\"autosize\": {\"type\": \"fit\", \"contains\": \"padding\"}}, \"mark\": {\"type\": \"bar\"}, \"encoding\": {\"x\": {\"field\": \"sector_name\", \"type\": \"nominal\", \"sort\": \"-y\", \"title\": null, \"axis\": {\"labelAngle\": -30}}, \"y\": {\"field\": \"sector_pe\", \"type\": \"quantitative\", \"title\": \"Sector P/E\", \"scale\": {\"zero\": true, \"padding\": 14}}, \"color\": {\"value\": \"#4E79A7\"}, \"tooltip\": [{\"field\": \"sector_name\", \"title\": \"Sector\"}, {\"field\": \"sector_pe\", \"type\": \"quantitative\", \"format\": \".2f\", \"title\": \"Sector P/E\"}]}}"
+              },
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "sector_name"
+                  },
+                  {
+                    "fieldName": "sector_pe"
+                  }
+                ]
+              },
+              "data": {
+                "queryName": "main_query"
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Sector P/E"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 10,
+            "width": 12,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "filter-sector",
+            "queries": [
+              {
+                "name": "q_ds_sector_names_sector_name",
+                "query": {
+                  "datasetName": "ds_sector_names",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "name": "sector_name",
+                      "expression": "`sector_name`"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "q_ds_sector_up_sector_name",
+                "query": {
+                  "datasetName": "ds_sector_up",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "name": "sector_name",
+                      "keyword": "sector_name"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "q_ds_sector_down_sector_name",
+                "query": {
+                  "datasetName": "ds_sector_down",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "name": "sector_name",
+                      "keyword": "sector_name"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "q_ds_sector_map_sector_name",
+                "query": {
+                  "datasetName": "ds_sector_map",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "name": "sector_name",
+                      "keyword": "sector_name"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-single-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "sector_name",
+                    "displayName": "Sector",
+                    "queryName": "q_ds_sector_names_sector_name"
+                  },
+                  {
+                    "parameterName": "sector_name",
+                    "queryName": "q_ds_sector_up_sector_name"
+                  },
+                  {
+                    "parameterName": "sector_name",
+                    "queryName": "q_ds_sector_down_sector_name"
+                  },
+                  {
+                    "parameterName": "sector_name",
+                    "queryName": "q_ds_sector_map_sector_name"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Sector"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 15,
+            "width": 6,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "filter-period-sector",
+            "queries": [
+              {
+                "name": "q_ds_map_periods_window_code",
+                "query": {
+                  "datasetName": "ds_map_periods",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "name": "window_code",
+                      "expression": "`window_code`"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "q_ds_sector_map_window_code",
+                "query": {
+                  "datasetName": "ds_sector_map",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "name": "window_code",
+                      "keyword": "window_code"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-single-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "window_code",
+                    "displayName": "Period (the map)",
+                    "queryName": "q_ds_map_periods_window_code"
+                  },
+                  {
+                    "parameterName": "window_code",
+                    "queryName": "q_ds_sector_map_window_code"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Period (the map)"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 15,
+            "width": 6,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "sector-company-map",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_sector_map",
+                  "fields": [
+                    {
+                      "name": "level_code",
+                      "expression": "`level_code`"
+                    },
+                    {
+                      "name": "sector_name",
+                      "expression": "`sector_name`"
+                    },
+                    {
+                      "name": "label_name",
+                      "expression": "`label_name`"
+                    },
+                    {
+                      "name": "company_name",
+                      "expression": "`company_name`"
+                    },
+                    {
+                      "name": "change_ratio",
+                      "expression": "`change_ratio`"
+                    },
+                    {
+                      "name": "pe_ratio",
+                      "expression": "`pe_ratio`"
+                    },
+                    {
+                      "name": "size_value",
+                      "expression": "`size_value`"
+                    },
+                    {
+                      "name": "x0",
+                      "expression": "`x0`"
+                    },
+                    {
+                      "name": "x1",
+                      "expression": "`x1`"
+                    },
+                    {
+                      "name": "y0",
+                      "expression": "`y0`"
+                    },
+                    {
+                      "name": "y1",
+                      "expression": "`y1`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 1,
+              "widgetType": "custom-vega-viz",
+              "jsonSpec": {
+                "type": "vega-lite",
+                "spec": "{\"$schema\": \"https://vega.github.io/schema/vega-lite/v6.json\", \"data\": {\"name\": \"databricks_query\"}, \"width\": \"container\", \"height\": \"container\", \"config\": {\"autosize\": {\"type\": \"fit\", \"contains\": \"padding\"}, \"view\": {\"stroke\": null}}, \"transform\": [{\"filter\": \"datum.level_code == 'company'\"}, {\"calculate\": \"toNumber(datum.change_ratio)\", \"as\": \"change_ratio\"}, {\"calculate\": \"toNumber(datum.size_value)\", \"as\": \"size_value\"}, {\"calculate\": \"toNumber(datum.x0)\", \"as\": \"x0\"}, {\"calculate\": \"toNumber(datum.x1)\", \"as\": \"x1\"}, {\"calculate\": \"toNumber(datum.y0)\", \"as\": \"y0\"}, {\"calculate\": \"toNumber(datum.y1)\", \"as\": \"y1\"}, {\"calculate\": \"datum.pe_ratio == null || datum.pe_ratio === '' ? null : toNumber(datum.pe_ratio)\", \"as\": \"pe_ratio\"}, {\"calculate\": \"(datum.x0 + datum.x1) / 2\", \"as\": \"cx\"}, {\"calculate\": \"(datum.y0 + datum.y1) / 2\", \"as\": \"cy\"}, {\"calculate\": \"(datum.x1 - datum.x0) * (datum.y1 - datum.y0)\", \"as\": \"area\"}, {\"calculate\": \"datum.area > 0.004 ? datum.label_name : ''\", \"as\": \"shown_name\"}, {\"calculate\": \"datum.area > 0.004 ? format(datum.change_ratio, '+.1%') : ''\", \"as\": \"shown_change\"}, {\"calculate\": \"datum.area > 0.006 ? (datum.pe_ratio == null ? 'P/E n/a' : 'P/E ' + format(datum.pe_ratio, '.1f')) : ''\", \"as\": \"shown_pe\"}], \"encoding\": {\"x\": {\"scale\": {\"domain\": [0, 1]}, \"axis\": null}, \"y\": {\"scale\": {\"domain\": [0, 1], \"reverse\": true}, \"axis\": null}}, \"layer\": [{\"mark\": {\"type\": \"rect\", \"stroke\": \"white\", \"strokeWidth\": 2, \"cornerRadius\": 3}, \"encoding\": {\"x\": {\"field\": \"x0\", \"type\": \"quantitative\", \"scale\": {\"domain\": [0, 1]}, \"axis\": null}, \"x2\": {\"field\": \"x1\"}, \"y\": {\"field\": \"y0\", \"type\": \"quantitative\", \"scale\": {\"domain\": [0, 1], \"reverse\": true}, \"axis\": null}, \"y2\": {\"field\": \"y1\"}, \"color\": {\"field\": \"change_ratio\", \"type\": \"quantitative\", \"legend\": null, \"scale\": {\"domain\": [-0.1, 0, 0.1], \"range\": [\"#c0392b\", \"#eeeeee\", \"#1e8449\"], \"clamp\": true}}, \"tooltip\": [{\"field\": \"label_name\", \"title\": \"Name\"}, {\"field\": \"company_name\", \"title\": \"Company\"}, {\"field\": \"size_value\", \"type\": \"quantitative\", \"format\": \".2f\", \"title\": \"Market value (US$ trillion)\"}, {\"field\": \"change_ratio\", \"type\": \"quantitative\", \"format\": \"+.1%\", \"title\": \"Price change (adjusted)\"}, {\"field\": \"pe_ratio\", \"type\": \"quantitative\", \"format\": \".1f\", \"title\": \"P/E (10-year adjusted earnings)\"}]}}, {\"mark\": {\"type\": \"text\", \"fontWeight\": \"bold\", \"fontSize\": 13, \"dy\": -14}, \"encoding\": {\"x\": {\"field\": \"cx\", \"type\": \"quantitative\"}, \"y\": {\"field\": \"cy\", \"type\": \"quantitative\"}, \"text\": {\"field\": \"shown_name\"}}}, {\"mark\": {\"type\": \"text\", \"fontSize\": 12, \"dy\": 2}, \"encoding\": {\"x\": {\"field\": \"cx\", \"type\": \"quantitative\"}, \"y\": {\"field\": \"cy\", \"type\": \"quantitative\"}, \"text\": {\"field\": \"shown_change\"}}}, {\"mark\": {\"type\": \"text\", \"fontSize\": 11, \"dy\": 16, \"opacity\": 0.8}, \"encoding\": {\"x\": {\"field\": \"cx\", \"type\": \"quantitative\"}, \"y\": {\"field\": \"cy\", \"type\": \"quantitative\"}, \"text\": {\"field\": \"shown_pe\"}}}]}"
+              },
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "level_code"
+                  },
+                  {
+                    "fieldName": "sector_name"
+                  },
+                  {
+                    "fieldName": "label_name"
+                  },
+                  {
+                    "fieldName": "company_name"
+                  },
+                  {
+                    "fieldName": "change_ratio"
+                  },
+                  {
+                    "fieldName": "pe_ratio"
+                  },
+                  {
+                    "fieldName": "size_value"
+                  },
+                  {
+                    "fieldName": "x0"
+                  },
+                  {
+                    "fieldName": "x1"
+                  },
+                  {
+                    "fieldName": "y0"
+                  },
+                  {
+                    "fieldName": "y1"
+                  }
+                ]
+              },
+              "data": {
+                "queryName": "main_query"
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Companies of the chosen sector: tile size is market value, colour the price change over the period"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 17,
+            "width": 12,
+            "height": 9
+          }
+        },
+        {
+          "widget": {
+            "name": "sector-up",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_sector_up",
+                  "fields": [
+                    {
+                      "name": "company_name",
+                      "expression": "`company_name`"
+                    },
+                    {
+                      "name": "market_value_share_ratio",
+                      "expression": "`market_value_share_ratio`"
+                    },
+                    {
+                      "name": "member_pe",
+                      "expression": "`member_pe`"
+                    },
+                    {
+                      "name": "member_pe_trailing",
+                      "expression": "`member_pe_trailing`"
+                    },
+                    {
+                      "name": "pe_without_member",
+                      "expression": "`pe_without_member`"
+                    },
+                    {
+                      "name": "pe_effect",
+                      "expression": "`pe_effect`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "company_name",
+                    "displayName": "Company",
+                    "alignContent": "left"
+                  },
+                  {
+                    "fieldName": "market_value_share_ratio",
+                    "displayName": "Share of index market value",
+                    "alignContent": "left",
+                    "format": {
+                      "type": "number-percent",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "member_pe",
+                    "displayName": "P/E 10-year adjusted",
+                    "alignContent": "left",
+                    "format": {
+                      "type": "number",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "member_pe_trailing",
+                    "displayName": "P/E trailing",
+                    "alignContent": "left",
+                    "format": {
+                      "type": "number",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "pe_without_member",
+                    "displayName": "Index P/E without it",
+                    "alignContent": "left",
+                    "format": {
+                      "type": "number",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "pe_effect",
+                    "displayName": "Effect on index P/E",
+                    "alignContent": "left",
+                    "format": {
+                      "type": "number",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 4
+                      }
+                    }
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Chosen sector: top 10 pushing the index P/E up"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 26,
+            "width": 6,
+            "height": 8
+          }
+        },
+        {
+          "widget": {
+            "name": "sector-down",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_sector_down",
+                  "fields": [
+                    {
+                      "name": "company_name",
+                      "expression": "`company_name`"
+                    },
+                    {
+                      "name": "market_value_share_ratio",
+                      "expression": "`market_value_share_ratio`"
+                    },
+                    {
+                      "name": "member_pe",
+                      "expression": "`member_pe`"
+                    },
+                    {
+                      "name": "member_pe_trailing",
+                      "expression": "`member_pe_trailing`"
+                    },
+                    {
+                      "name": "pe_without_member",
+                      "expression": "`pe_without_member`"
+                    },
+                    {
+                      "name": "pe_effect",
+                      "expression": "`pe_effect`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "company_name",
+                    "displayName": "Company",
+                    "alignContent": "left"
+                  },
+                  {
+                    "fieldName": "market_value_share_ratio",
+                    "displayName": "Share of index market value",
+                    "alignContent": "left",
+                    "format": {
+                      "type": "number-percent",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "member_pe",
+                    "displayName": "P/E 10-year adjusted",
+                    "alignContent": "left",
+                    "format": {
+                      "type": "number",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "member_pe_trailing",
+                    "displayName": "P/E trailing",
+                    "alignContent": "left",
+                    "format": {
+                      "type": "number",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "pe_without_member",
+                    "displayName": "Index P/E without it",
+                    "alignContent": "left",
+                    "format": {
+                      "type": "number",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "pe_effect",
+                    "displayName": "Effect on index P/E",
+                    "alignContent": "left",
+                    "format": {
+                      "type": "number",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 4
+                      }
+                    }
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Chosen sector: top 10 pushing the index P/E down"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 26,
+            "width": 6,
+            "height": 8
           }
         }
       ]
@@ -3009,549 +4154,6 @@
       ]
     },
     {
-      "name": "sector-deep-dive",
-      "displayName": "Sector Deep Dive",
-      "pageType": "PAGE_TYPE_CANVAS",
-      "layoutVersion": "GRID_V1",
-      "layout": [
-        {
-          "widget": {
-            "name": "sector-title",
-            "multilineTextboxSpec": {
-              "lines": [
-                "# Sector Deep Dive\n",
-                "\n",
-                "Sector P/E = the sector's market value over its 10-year inflation-adjusted earnings. Index P/E without the sector shows how much the sector lifts or lowers the index ratio. Sectors are today's sectors (GICS), applied to every day."
-              ]
-            }
-          },
-          "position": {
-            "x": 0,
-            "y": 0,
-            "width": 12,
-            "height": 3
-          }
-        },
-        {
-          "widget": {
-            "name": "sectors",
-            "queries": [
-              {
-                "name": "main_query",
-                "query": {
-                  "datasetName": "ds_sectors",
-                  "fields": [
-                    {
-                      "name": "sector_name",
-                      "expression": "`sector_name`"
-                    },
-                    {
-                      "name": "member_count",
-                      "expression": "`member_count`"
-                    },
-                    {
-                      "name": "market_value_trillion",
-                      "expression": "`market_value_trillion`"
-                    },
-                    {
-                      "name": "market_value_share_ratio",
-                      "expression": "`market_value_share_ratio`"
-                    },
-                    {
-                      "name": "sector_pe",
-                      "expression": "`sector_pe`"
-                    },
-                    {
-                      "name": "pe_without_sector",
-                      "expression": "`pe_without_sector`"
-                    },
-                    {
-                      "name": "pe_index",
-                      "expression": "`pe_index`"
-                    }
-                  ],
-                  "disaggregated": true
-                }
-              }
-            ],
-            "spec": {
-              "version": 2,
-              "widgetType": "table",
-              "encodings": {
-                "columns": [
-                  {
-                    "fieldName": "sector_name",
-                    "displayName": "Sector",
-                    "alignContent": "left"
-                  },
-                  {
-                    "fieldName": "member_count",
-                    "displayName": "Members used",
-                    "alignContent": "left",
-                    "format": {
-                      "type": "number",
-                      "decimalPlaces": {
-                        "type": "exact",
-                        "places": 0
-                      }
-                    }
-                  },
-                  {
-                    "fieldName": "market_value_trillion",
-                    "displayName": "Market value (US$ trillion)",
-                    "alignContent": "left",
-                    "format": {
-                      "type": "number",
-                      "decimalPlaces": {
-                        "type": "exact",
-                        "places": 2
-                      }
-                    }
-                  },
-                  {
-                    "fieldName": "market_value_share_ratio",
-                    "displayName": "Share of market value",
-                    "alignContent": "left",
-                    "format": {
-                      "type": "number-percent",
-                      "decimalPlaces": {
-                        "type": "exact",
-                        "places": 2
-                      }
-                    }
-                  },
-                  {
-                    "fieldName": "sector_pe",
-                    "displayName": "Sector P/E",
-                    "alignContent": "left",
-                    "format": {
-                      "type": "number",
-                      "decimalPlaces": {
-                        "type": "exact",
-                        "places": 2
-                      }
-                    }
-                  },
-                  {
-                    "fieldName": "pe_without_sector",
-                    "displayName": "Index P/E without the sector",
-                    "alignContent": "left",
-                    "format": {
-                      "type": "number",
-                      "decimalPlaces": {
-                        "type": "exact",
-                        "places": 2
-                      }
-                    }
-                  },
-                  {
-                    "fieldName": "pe_index",
-                    "displayName": "Index P/E",
-                    "alignContent": "left",
-                    "format": {
-                      "type": "number",
-                      "decimalPlaces": {
-                        "type": "exact",
-                        "places": 2
-                      }
-                    }
-                  }
-                ]
-              },
-              "frame": {
-                "showTitle": true,
-                "title": "Every sector on the day"
-              }
-            }
-          },
-          "position": {
-            "x": 0,
-            "y": 3,
-            "width": 12,
-            "height": 7
-          }
-        },
-        {
-          "widget": {
-            "name": "sector-pe",
-            "queries": [
-              {
-                "name": "main_query",
-                "query": {
-                  "datasetName": "ds_sectors",
-                  "fields": [
-                    {
-                      "name": "sector_name",
-                      "expression": "`sector_name`"
-                    },
-                    {
-                      "name": "sector_pe",
-                      "expression": "`sector_pe`"
-                    }
-                  ],
-                  "disaggregated": true
-                }
-              }
-            ],
-            "spec": {
-              "version": 1,
-              "widgetType": "custom-vega-viz",
-              "jsonSpec": {
-                "type": "vega-lite",
-                "spec": "{\"$schema\": \"https://vega.github.io/schema/vega-lite/v6.json\", \"data\": {\"name\": \"databricks_query\"}, \"width\": \"container\", \"height\": \"container\", \"config\": {\"autosize\": {\"type\": \"fit\", \"contains\": \"padding\"}}, \"mark\": {\"type\": \"bar\"}, \"encoding\": {\"x\": {\"field\": \"sector_name\", \"type\": \"nominal\", \"sort\": \"-y\", \"title\": null, \"axis\": {\"labelAngle\": -30}}, \"y\": {\"field\": \"sector_pe\", \"type\": \"quantitative\", \"title\": \"Sector P/E\", \"scale\": {\"zero\": true, \"padding\": 14}}, \"color\": {\"value\": \"#4E79A7\"}, \"tooltip\": [{\"field\": \"sector_name\", \"title\": \"Sector\"}, {\"field\": \"sector_pe\", \"type\": \"quantitative\", \"format\": \".2f\", \"title\": \"Sector P/E\"}]}}"
-              },
-              "encodings": {
-                "fields": [
-                  {
-                    "fieldName": "sector_name"
-                  },
-                  {
-                    "fieldName": "sector_pe"
-                  }
-                ]
-              },
-              "data": {
-                "queryName": "main_query"
-              },
-              "frame": {
-                "showTitle": true,
-                "title": "Sector P/E"
-              }
-            }
-          },
-          "position": {
-            "x": 0,
-            "y": 10,
-            "width": 12,
-            "height": 5
-          }
-        },
-        {
-          "widget": {
-            "name": "filter-sector",
-            "queries": [
-              {
-                "name": "q_ds_sector_names_sector_name",
-                "query": {
-                  "datasetName": "ds_sector_names",
-                  "disaggregated": false,
-                  "fields": [
-                    {
-                      "name": "sector_name",
-                      "expression": "`sector_name`"
-                    }
-                  ]
-                }
-              },
-              {
-                "name": "q_ds_sector_up_sector_name",
-                "query": {
-                  "datasetName": "ds_sector_up",
-                  "disaggregated": false,
-                  "parameters": [
-                    {
-                      "name": "sector_name",
-                      "keyword": "sector_name"
-                    }
-                  ]
-                }
-              },
-              {
-                "name": "q_ds_sector_down_sector_name",
-                "query": {
-                  "datasetName": "ds_sector_down",
-                  "disaggregated": false,
-                  "parameters": [
-                    {
-                      "name": "sector_name",
-                      "keyword": "sector_name"
-                    }
-                  ]
-                }
-              }
-            ],
-            "spec": {
-              "version": 2,
-              "widgetType": "filter-single-select",
-              "encodings": {
-                "fields": [
-                  {
-                    "fieldName": "sector_name",
-                    "displayName": "Sector",
-                    "queryName": "q_ds_sector_names_sector_name"
-                  },
-                  {
-                    "parameterName": "sector_name",
-                    "queryName": "q_ds_sector_up_sector_name"
-                  },
-                  {
-                    "parameterName": "sector_name",
-                    "queryName": "q_ds_sector_down_sector_name"
-                  }
-                ]
-              },
-              "frame": {
-                "showTitle": true,
-                "title": "Sector"
-              }
-            }
-          },
-          "position": {
-            "x": 0,
-            "y": 15,
-            "width": 6,
-            "height": 2
-          }
-        },
-        {
-          "widget": {
-            "name": "sector-up",
-            "queries": [
-              {
-                "name": "main_query",
-                "query": {
-                  "datasetName": "ds_sector_up",
-                  "fields": [
-                    {
-                      "name": "company_name",
-                      "expression": "`company_name`"
-                    },
-                    {
-                      "name": "market_value_share_ratio",
-                      "expression": "`market_value_share_ratio`"
-                    },
-                    {
-                      "name": "member_pe",
-                      "expression": "`member_pe`"
-                    },
-                    {
-                      "name": "member_pe_trailing",
-                      "expression": "`member_pe_trailing`"
-                    },
-                    {
-                      "name": "pe_without_member",
-                      "expression": "`pe_without_member`"
-                    },
-                    {
-                      "name": "pe_effect",
-                      "expression": "`pe_effect`"
-                    }
-                  ],
-                  "disaggregated": true
-                }
-              }
-            ],
-            "spec": {
-              "version": 2,
-              "widgetType": "table",
-              "encodings": {
-                "columns": [
-                  {
-                    "fieldName": "company_name",
-                    "displayName": "Company",
-                    "alignContent": "left"
-                  },
-                  {
-                    "fieldName": "market_value_share_ratio",
-                    "displayName": "Share of index market value",
-                    "alignContent": "left",
-                    "format": {
-                      "type": "number-percent",
-                      "decimalPlaces": {
-                        "type": "exact",
-                        "places": 2
-                      }
-                    }
-                  },
-                  {
-                    "fieldName": "member_pe",
-                    "displayName": "P/E 10-year adjusted",
-                    "alignContent": "left",
-                    "format": {
-                      "type": "number",
-                      "decimalPlaces": {
-                        "type": "exact",
-                        "places": 2
-                      }
-                    }
-                  },
-                  {
-                    "fieldName": "member_pe_trailing",
-                    "displayName": "P/E trailing",
-                    "alignContent": "left",
-                    "format": {
-                      "type": "number",
-                      "decimalPlaces": {
-                        "type": "exact",
-                        "places": 2
-                      }
-                    }
-                  },
-                  {
-                    "fieldName": "pe_without_member",
-                    "displayName": "Index P/E without it",
-                    "alignContent": "left",
-                    "format": {
-                      "type": "number",
-                      "decimalPlaces": {
-                        "type": "exact",
-                        "places": 2
-                      }
-                    }
-                  },
-                  {
-                    "fieldName": "pe_effect",
-                    "displayName": "Effect on index P/E",
-                    "alignContent": "left",
-                    "format": {
-                      "type": "number",
-                      "decimalPlaces": {
-                        "type": "exact",
-                        "places": 4
-                      }
-                    }
-                  }
-                ]
-              },
-              "frame": {
-                "showTitle": true,
-                "title": "Chosen sector: top 10 pushing the index P/E up"
-              }
-            }
-          },
-          "position": {
-            "x": 0,
-            "y": 17,
-            "width": 6,
-            "height": 8
-          }
-        },
-        {
-          "widget": {
-            "name": "sector-down",
-            "queries": [
-              {
-                "name": "main_query",
-                "query": {
-                  "datasetName": "ds_sector_down",
-                  "fields": [
-                    {
-                      "name": "company_name",
-                      "expression": "`company_name`"
-                    },
-                    {
-                      "name": "market_value_share_ratio",
-                      "expression": "`market_value_share_ratio`"
-                    },
-                    {
-                      "name": "member_pe",
-                      "expression": "`member_pe`"
-                    },
-                    {
-                      "name": "member_pe_trailing",
-                      "expression": "`member_pe_trailing`"
-                    },
-                    {
-                      "name": "pe_without_member",
-                      "expression": "`pe_without_member`"
-                    },
-                    {
-                      "name": "pe_effect",
-                      "expression": "`pe_effect`"
-                    }
-                  ],
-                  "disaggregated": true
-                }
-              }
-            ],
-            "spec": {
-              "version": 2,
-              "widgetType": "table",
-              "encodings": {
-                "columns": [
-                  {
-                    "fieldName": "company_name",
-                    "displayName": "Company",
-                    "alignContent": "left"
-                  },
-                  {
-                    "fieldName": "market_value_share_ratio",
-                    "displayName": "Share of index market value",
-                    "alignContent": "left",
-                    "format": {
-                      "type": "number-percent",
-                      "decimalPlaces": {
-                        "type": "exact",
-                        "places": 2
-                      }
-                    }
-                  },
-                  {
-                    "fieldName": "member_pe",
-                    "displayName": "P/E 10-year adjusted",
-                    "alignContent": "left",
-                    "format": {
-                      "type": "number",
-                      "decimalPlaces": {
-                        "type": "exact",
-                        "places": 2
-                      }
-                    }
-                  },
-                  {
-                    "fieldName": "member_pe_trailing",
-                    "displayName": "P/E trailing",
-                    "alignContent": "left",
-                    "format": {
-                      "type": "number",
-                      "decimalPlaces": {
-                        "type": "exact",
-                        "places": 2
-                      }
-                    }
-                  },
-                  {
-                    "fieldName": "pe_without_member",
-                    "displayName": "Index P/E without it",
-                    "alignContent": "left",
-                    "format": {
-                      "type": "number",
-                      "decimalPlaces": {
-                        "type": "exact",
-                        "places": 2
-                      }
-                    }
-                  },
-                  {
-                    "fieldName": "pe_effect",
-                    "displayName": "Effect on index P/E",
-                    "alignContent": "left",
-                    "format": {
-                      "type": "number",
-                      "decimalPlaces": {
-                        "type": "exact",
-                        "places": 4
-                      }
-                    }
-                  }
-                ]
-              },
-              "frame": {
-                "showTitle": true,
-                "title": "Chosen sector: top 10 pushing the index P/E down"
-              }
-            }
-          },
-          "position": {
-            "x": 6,
-            "y": 17,
-            "width": 6,
-            "height": 8
-          }
-        }
-      ]
-    },
-    {
       "name": "filters",
       "displayName": "Filters",
       "pageType": "PAGE_TYPE_GLOBAL_FILTERS",
@@ -3755,6 +4357,32 @@
                     }
                   ]
                 }
+              },
+              {
+                "name": "q_ds_market_map_as_of_date",
+                "query": {
+                  "datasetName": "ds_market_map",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "name": "as_of_date",
+                      "keyword": "as_of_date"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "q_ds_sector_map_as_of_date",
+                "query": {
+                  "datasetName": "ds_sector_map",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "name": "as_of_date",
+                      "keyword": "as_of_date"
+                    }
+                  ]
+                }
               }
             ],
             "spec": {
@@ -3821,6 +4449,14 @@
                   {
                     "parameterName": "as_of_date",
                     "queryName": "q_ds_sector_down_as_of_date"
+                  },
+                  {
+                    "parameterName": "as_of_date",
+                    "queryName": "q_ds_market_map_as_of_date"
+                  },
+                  {
+                    "parameterName": "as_of_date",
+                    "queryName": "q_ds_sector_map_as_of_date"
                   }
                 ]
               },

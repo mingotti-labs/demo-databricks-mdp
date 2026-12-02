@@ -575,7 +575,7 @@
                   "What are the three answers of each climate today, and why?"
                 ],
                 "sql": [
-                  "WITH asof AS (SELECT max(signal_date) AS day FROM ${var.catalog}.gold_analytics_gateway.monitor_daily_signal WHERE monitor_code = 'market_climate' AND signal_code = 'climate' AND signal_date <= current_date()) SELECT s.lens_name, s.lens_code, s.signal_name, s.signal_code, CASE WHEN s.is_yes THEN 'Yes' ELSE 'No' END AS answer_text, s.band_code, s.measured_value, s.threshold_value, s.reason_text FROM ${var.catalog}.gold_analytics_gateway.monitor_daily_signal s JOIN asof a ON s.signal_date = a.day WHERE s.monitor_code = 'market_climate' AND s.signal_code <> 'climate' ORDER BY s.lens_code, s.signal_code"
+                  "WITH asof AS (SELECT max(signal_date) AS day FROM ${var.catalog}.gold_analytics_gateway.monitor_daily_signal WHERE monitor_code = 'market_climate' AND signal_code = 'climate' AND signal_date <= current_date()) SELECT s.lens_name, s.lens_code, s.signal_name, s.signal_code, s.signal_date AS measured_date, CASE WHEN s.is_yes THEN 'Yes' ELSE 'No' END AS answer_text, s.band_code, s.measured_value, s.threshold_value, s.reason_text FROM ${var.catalog}.gold_analytics_gateway.monitor_daily_signal s JOIN asof a ON s.signal_date = a.day WHERE s.monitor_code = 'market_climate' AND s.signal_code <> 'climate' ORDER BY s.lens_code, s.signal_code"
                 ],
                 "usage_guidance": [
                   "One row per climate and question."

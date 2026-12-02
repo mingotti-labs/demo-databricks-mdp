@@ -5,6 +5,8 @@ catalog) fill them in; silver tables carry their schema name. `:as_of_date` is a
 (default today); the day shown is the latest day with a climate row on or before it.
 """
 
+from common.market_map import periods_query, sector_and_company_query, sector_company_query
+
 AS_OF = (
     "asof AS (SELECT max(signal_date) AS day FROM monitor_daily_signal "
     "WHERE monitor_code = 'market_climate' AND signal_code = 'climate' AND signal_date <= coalesce(:as_of_date, DATE '9999-12-31'))"
@@ -46,7 +48,7 @@ WHERE s.monitor_code = 'market_climate' AND s.signal_code = 'climate' ORDER BY s
 
 dataset("ds_answers", "Answers of the day", f"""
 WITH {AS_OF}
-SELECT s.lens_name, s.lens_code, s.signal_name, s.signal_code,
+SELECT s.lens_name, s.lens_code, s.signal_name, s.signal_code, s.signal_date AS measured_date,
   CASE WHEN s.is_yes THEN 'Yes' ELSE 'No' END AS answer_text,
   s.band_code, s.measured_value, s.threshold_value, s.reason_text
 FROM monitor_daily_signal s JOIN asof a ON s.signal_date = a.day
@@ -221,3 +223,7 @@ priced AS (SELECT p.price_date, p.price_close, i.price_high_fifty_two_week_amoun
 SELECT price_close AS last_close, price_close / previous_close - 1 AS day_change_ratio, high_52_weeks, low_52_weeks, price_date
 FROM priced ORDER BY price_date DESC LIMIT 1
 """)
+
+dataset("ds_market_map", "Sector and company map", sector_and_company_query())
+dataset("ds_sector_map", "Companies of the chosen sector, map", sector_company_query())
+dataset("ds_map_periods", "Map periods", periods_query())

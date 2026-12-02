@@ -4,7 +4,6 @@
 writes it and a test checks the committed file equals it. Same date axis, colours and theme as Market Climate.
 """
 
-from common.company_page import DATE_BOUND, company_datasets, company_page, company_parameters
 from common.dashboard_widgets import (
     AXIS_WIDTH,
     BAND_SCALE,
@@ -30,11 +29,11 @@ from common.dashboard_widgets import (
 from common.inflation_queries import DATASETS
 
 
-DATE_DATASETS = ["ds_inflation_freshness", "ds_rating", "ds_stars", "ds_commodities"] + DATE_BOUND
+DATE_DATASETS = ["ds_inflation_freshness", "ds_rating", "ds_stars", "ds_commodities"]
 
 
 def parameters(dataset: str) -> list[dict]:
-    return ([date_parameter()] if dataset in DATE_DATASETS else []) + company_parameters(dataset)
+    return [date_parameter()] if dataset in DATE_DATASETS else []
 
 
 
@@ -112,7 +111,7 @@ def game_plan_page() -> dict:
              ("threshold_value", "Compared with", NUMBER2), ("reason_text", "Why", None)]
     dates = [("rating_date", "Rating as of", None), ("crb_price_date", "Latest CRB price", None), ("gold_price_date", "Latest gold price", None),
              ("rate_date", "Latest federal funds reading", None), ("cpi_reading_date", "Latest CPI reading (monthly, counted from the first day of its month)", None)]
-    return {"name": "game-plan", "displayName": "Inflation-Deflation Monitor", "pageType": "PAGE_TYPE_CANVAS", "layoutVersion": "GRID_V1", "layout": [
+    return {"name": "game-plan", "displayName": "Overview", "pageType": "PAGE_TYPE_CANVAS", "layoutVersion": "GRID_V1", "layout": [
         text("plan-title", ["# Inflation-Deflation Monitor\n", "\n", "Four vehicles each switch on a star when they point to inflation. The rating is the stars on.\n", "\n",
                             "- Commodity prices: the CRB index 200-day average is rising\n", "- Consumer prices: the 200-day average of US consumer prices is rising\n",
                             "- Gold prices: gold is above its 200-day average\n", "- Interest rates: the short-term rate (federal funds effective) is above its 200-day average\n", "\n",
@@ -162,4 +161,4 @@ def filters_page() -> dict:
 
 
 def build() -> str:
-    return dashboard_json(dataset_entries({**DATASETS, **company_datasets()}, parameters), [game_plan_page(), commodities_page(), company_page(), filters_page()])
+    return dashboard_json(dataset_entries(DATASETS, parameters), [game_plan_page(), commodities_page(), filters_page()])
