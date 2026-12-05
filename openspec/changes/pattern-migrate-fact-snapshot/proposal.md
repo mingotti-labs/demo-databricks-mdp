@@ -23,15 +23,15 @@ itself (legacy table to backfill table) is done elsewhere and is not part of thi
 - **Target**: one streaming table fed by two Auto CDC flows `STORED AS SCD TYPE 1`, keyed by
   `(snapshot_date, order_id)`:
   - `backfill_history`: `ONCE`, reads `sales_order_backfill`, runs in the first update only;
-  - `live_month`: the private materialized view `sales_order_current` reads all rows of the
-    live source and adds `snapshot_date = last_day(current_date())`; the flow streams its
-    change feed and replaces that month's rows (upserts, and deletes for orders that
-    vanished). If SDP refuses to stream a materialized view (probe P0), the fallback is a live
-    source that every load rewrites in full (`INSERT OVERWRITE`), read through its change feed.
+  - `live_month`: reads the live source through the temporary view `sales_order_live` in
+    `sales_order_snapshot.sql`, which stamps `snapshot_date = last_day(current_date())`, and
+    replaces that month's rows (upserts, and deletes for orders that vanished). What the
+    live source must be for this to work (kind of object, how it is written, change data
+    feed) is found by the probes; the example uses a source that meets it.
 - **No full refresh**: the target sets `pipelines.reset.allowed = false` (it would run the
   backfill again and stamp every live row with today's month end).
-- **Probes first** (P1 to P5, `design.md`); if the replace-a-month behavior cannot be
-  reached, the notebook documents what is reached and what is not.
+- **Probes first** (P1 to P6 and the source matrix, `design.md`); if the replace-a-month
+  behavior cannot be reached, the notebook documents what is reached and what is not.
 - **Skill** `references/skills/bronze-publish-fact-snapshot-autocdc-backfill-stream-sql`,
   same template as the four SCD2 skills, which writes the pipeline file for a real table.
 - **Docs**: an entry in `references/docs/registers/design-patterns.md`, a section in
@@ -51,10 +51,10 @@ None.
 ## Impact
 
 - Dev only, `mdp_dev.pattern_bronze_publish`. No main-bundle change, no CI unit, no prd.
-- Table slots: three plain tables, the streaming table (2), the private materialized view (2)
-  and the pipeline's event log, about 8 while it exists; re-read the quota before running (stop line 488).
+- Table slots: three plain tables, the streaming table (2) and the pipeline's event log,
+  about 6 while it exists (more if the source is a materialized view or streaming table); re-read the quota before running (stop line 488).
 
 ## Model
 
 Opus: the design rests on probes whose result may change it. Sonnet for the skill and docs
-once P1 to P5 are recorded.
+once the probes are recorded.
