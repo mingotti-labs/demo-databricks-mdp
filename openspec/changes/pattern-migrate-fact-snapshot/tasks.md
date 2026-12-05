@@ -22,20 +22,20 @@
 
 ## 2. Notebook (`bronze_publish_fact_snapshot_autocdc_backfill_stream_sql.py`)
 
-- [ ] 2.1 Widgets, helpers, steps 10 to 25 (tables, seed, change feed on); run the cells
-- [ ] 2.2 Steps 30 to 50: write the pipeline file (target, `backfill_history`, `sales_order_live`,
+- [x] 2.1 Widgets, helpers, steps 10 to 25 (tables, seed, change feed on); run the cells
+- [x] 2.2 Steps 30 to 50: write the pipeline file (target, `backfill_history`, `sales_order_live`,
       `live_month`) and show the SQL
-- [ ] 2.3 Step 55: create or reuse the pipeline and run it; first update checked by hand
-- [ ] 2.4 Steps 60 and 70: same-month reload and a later-month reload, run again
-- [ ] 2.5 Step 80 checks and step 90 teardown
-- [ ] 2.6 Run top to bottom in dev, then once more (pipeline reused); save the output in
+- [x] 2.3 Step 55: create the pipeline (an earlier one is removed with its target) and run it; first update checked by hand
+- [x] 2.4 Steps 60 and 70: same-month reload and a later-month reload, run again
+- [x] 2.5 Step 80 checks and step 90 teardown
+- [x] 2.6 Run top to bottom in dev, then once more (the earlier pipeline removed and recreated); save the output in
       `references/poc/migrate-fact-snapshot/`; run step 90 with approval
 
 ## 3. Skill
 
-- [ ] 3.1 `references/skills/bronze-publish-fact-snapshot-autocdc-backfill-stream-sql/` in the
+- [ ] 3.1 `references/skills/fact-snapshot-autocdc-backfill-stream-sql/` in the
       format of the SCD2 skills, with step 1 the source check of design D7 and the matrix
-- [ ] 3.2 Run the skill against an S1 source (no action) and a source whose row needs an action (action reported, no file written); its file for S1 runs in a scratch pipeline and passes the notebook's
+- [ ] 3.2 Run the skill against an S3 source with change data feed on (no action) and a source whose row needs an action (action reported, no file written); its file for that source runs in a scratch pipeline and passes the notebook's
       checks
 
 ## 4. Docs

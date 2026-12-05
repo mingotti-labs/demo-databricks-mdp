@@ -1,11 +1,11 @@
 ---
-name: bronze-publish-scd2-autocdc-backfill-snapshot-sid-unique-sql
+name: scd2-autocdc-backfill-snapshot-sid-unique-sql
 description: Writes the Lakeflow pipeline .sql file and a view .sql file that move a legacy SCD type 2 table with a surrogate key column into a pipeline-owned SCD2 streaming table with its history, keep it current from a materialized view without timestamp or key, and expose one surrogate key per version (legacy keys kept, new BIGINT keys after the cut-over). Use when the legacy dimension has a surrogate key and no two versions may share a key.
 ---
 
 # SCD2 migration with history, one surrogate key per version, live source = materialized view
 
-Two files. The pipeline file is the `bronze-publish-scd2-autocdc-backfill-snapshot-sid-sql` pipeline
+Two files. The pipeline file is the `scd2-autocdc-backfill-snapshot-sid-sql` pipeline
 (live rows reuse the open legacy key or get `xxhash64(row_hash)`). Its stored key repeats when a row
 changes back to earlier values, and a pipeline cannot read its own target to avoid that. The view on top
 gives one key per version: the legacy key up to the cut-over, `xxhash64(row_hash, __START_AT)` after.

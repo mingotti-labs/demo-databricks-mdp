@@ -1,5 +1,5 @@
 ---
-name: bronze-publish-scd2-autocdc-backfill-stream-sql
+name: scd2-autocdc-backfill-stream-sql
 description: Writes the Lakeflow pipeline .sql file that moves a legacy SCD type 2 table (with start/end date columns) into a pipeline-owned SCD2 streaming table with its history, then keeps it current from an append-only Delta table that has no change timestamp, using its change data feed. Use when the live source only gets new rows appended (never updated in place).
 ---
 
@@ -30,7 +30,7 @@ Derived:
 ## Steps
 
 1. Collect the inputs; confirm the source is append-only (otherwise use
-   `bronze-publish-scd2-autocdc-backfill-snapshot-sql`).
+   `scd2-autocdc-backfill-snapshot-sql`).
 2. Read `assets/template.sql`; replace every placeholder; change nothing else.
 3. Write the file as `{{target}}.sql` (or where the user says) and print the "Before you run" notes.
    Only for an unclear request, read `references/examples.md`.

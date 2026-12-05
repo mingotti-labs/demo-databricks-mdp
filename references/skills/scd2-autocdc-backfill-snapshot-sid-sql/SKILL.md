@@ -1,5 +1,5 @@
 ---
-name: bronze-publish-scd2-autocdc-backfill-snapshot-sid-sql
+name: scd2-autocdc-backfill-snapshot-sid-sql
 description: Writes the Lakeflow pipeline .sql file that moves a legacy SCD type 2 table with a surrogate key column (and start/end date columns) into a pipeline-owned SCD2 streaming table with its history and keys, then keeps it current from a materialized view that has no timestamp and no key; live rows reuse the open legacy key or get a new BIGINT key. Use when the legacy dimension has a surrogate key that must survive the migration.
 ---
 
@@ -41,7 +41,7 @@ Derived:
 - Known risk: a row that changes back to its open legacy values, or to values it had after the cut-over,
   gets that earlier key again (one key, two versions). The pipeline cannot read its own target to tell
   (`Graph is not topologically sorted ... cycle`). If no two versions may share a key, use the skill
-  `bronze-publish-scd2-autocdc-backfill-snapshot-sid-unique-sql` instead.
+  `scd2-autocdc-backfill-snapshot-sid-unique-sql` instead.
 - The legacy table needs at most one row per key on any date, or the snapshot fails on duplicate keys.
 - First update cost: one snapshot per distinct legacy date (about 20 s each on Free Edition).
 - The target takes no second flow; a full refresh replays the legacy dates.

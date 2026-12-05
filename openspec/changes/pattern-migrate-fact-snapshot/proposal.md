@@ -33,7 +33,7 @@ itself (legacy table to backfill table) is done elsewhere and is not part of thi
   anyway is not refused: it runs as a normal update and leaves the table as it is (P5).
 - **Probes first** (P1 to P6 and the source matrix, `design.md`); if the replace-a-month
   behavior cannot be reached, the notebook documents what is reached and what is not.
-- **Skill** `references/skills/bronze-publish-fact-snapshot-autocdc-backfill-stream-sql`,
+- **Skill** `references/skills/fact-snapshot-autocdc-backfill-stream-sql`,
   same template as the four SCD2 skills, which writes the pipeline file for a real table.
 - **Docs**: an entry in `references/docs/registers/design-patterns.md`, a section in
   `references/patterns/README.md`, the `design_pattern` tag mapping for `tag_patterns`, the

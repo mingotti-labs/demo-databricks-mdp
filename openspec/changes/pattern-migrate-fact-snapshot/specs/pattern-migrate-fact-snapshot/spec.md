@@ -82,7 +82,7 @@ flow, whether a once-only flow and a separate live flow can write the same targe
   action, if any, is needed first
 
 ### Requirement: Skill for a real table
-`references/skills/bronze-publish-fact-snapshot-autocdc-backfill-stream-sql/` SHALL hold a
+`references/skills/fact-snapshot-autocdc-backfill-stream-sql/` SHALL hold a
 skill in the same format as the SCD2 migration skills. It SHALL first check the given
 backfill table and live source read-only, name the row each belongs to and the actions
 needed, and write the pipeline file for the key columns and target only when no action is

@@ -1,0 +1,148 @@
+run 1104154763817878
+{'life_cycle_state': 'TERMINATED', 'result_state': 'SUCCESS', 'state_message': '', 'user_cancelled_or_timedout': False}
+=== cell: dbutils.widgets.text("catalog", "mdp_dev")
+mdp_dev.pattern_bronze_publish
+/Workspace/Users/handsonessential@gmail.com/poc/migrate-fact-snapshot/notebooks/transformations/bronze_publish_fact_snapshot_autocdc_backfill_stream_sql/sales_order_snapshot.sql
+first month 2026-12-31, next month 2027-01-31
+=== cell: spark.sql(f"""
+snapshot_date | order_id | customer_id | order_amount | order_date | order_status
+2026-09-30 | O1 | C1 | 100.00 | 2026-09-05 | open
+2026-09-30 | O2 | C2 | 250.00 | 2026-09-10 | open
+2026-10-31 | O1 | C1 | 100.00 | 2026-09-05 | shipped
+2026-10-31 | O2 | C2 | 250.00 | 2026-09-10 | shipped
+2026-10-31 | O3 | C3 | 300.00 | 2026-10-15 | open
+2026-11-30 | O2 | C2 | 250.00 | 2026-09-10 | shipped
+2026-11-30 | O3 | C3 | 300.00 | 2026-10-15 | shipped
+2026-11-30 | O4 | C1 | 400.00 | 2026-11-20 | open
+=== cell: spark.sql(f"""
+=== cell: spark.sql(f"""
+=== cell: def write_pipeline_file(text: str) -> None:
+-- Written by the notebook bronze_publish_fact_snapshot_autocdc_backfill_stream_sql (step 30).
+CREATE OR REFRESH STREAMING TABLE sales_order_snapshot
+TBLPROPERTIES ('pipelines.reset.allowed' = 'false');
+=== cell: sql_backfill = f"""
+
+CREATE TEMPORARY VIEW sales_order_history AS
+SELECT snapshot_date, order_id, customer_id, order_amount, order_date, order_status,
+       current_timestamp() AS loaded_at,
+       false AS is_delete,
+       STRUCT(CAST(0 AS BIGINT) AS commit_version, 1 AS event_rank) AS seq
+FROM STREAM(mdp_dev.pattern_bronze_publish.sales_order_backfill);
+
+CREATE FLOW backfill_history AS AUTO CDC ONCE INTO sales_order_snapshot
+FROM STREAM(sales_order_history)
+KEYS (snapshot_date, order_id)
+APPLY AS DELETE WHEN is_delete
+SEQUENCE BY seq
+COLUMNS * EXCEPT (is_delete, seq)
+STORED AS SCD TYPE 1;
+=== cell: sql_live = f"""
+
+CREATE TEMPORARY VIEW sales_order_live AS
+SELECT last_day(coalesce(try_to_date('${as_of_date}'), current_date())) AS snapshot_date,
+       order_id, customer_id, order_amount, order_date, order_status,
+       current_timestamp() AS loaded_at,
+       _change_type = 'delete' AS is_delete,
+       STRUCT(coalesce(_commit_version, CAST(0 AS BIGINT)) AS commit_version,
+              CASE WHEN _change_type = 'delete' THEN 0 ELSE 1 END AS event_rank) AS seq
+FROM STREAM(mdp_dev.pattern_bronze_publish.sales_order_source) WITH (readChangeFeed = true)
+WHERE _change_type IN ('insert', 'update_postimage', 'delete');
+
+CREATE FLOW live_month AS AUTO CDC INTO sales_order_snapshot
+FROM STREAM(sales_order_live)
+KEYS (snapshot_date, order_id)
+APPLY AS DELETE WHEN is_delete
+SEQUENCE BY seq
+COLUMNS * EXCEPT (is_delete, seq)
+STORED AS SCD TYPE 1;
+=== cell: remove_pipeline()
+created pipeline 69e58491-1f85-47cd-a635-4624003cd799
+update 096989a1-0d49-464c-9d16-aa02089613ed: COMPLETED
+snapshot_date | order_id | customer_id | order_amount | order_date | order_status | loaded_at
+2026-09-30 | O1 | C1 | 100.00 | 2026-09-05 | open | 2026-12-05T07:52:35.556Z
+2026-09-30 | O2 | C2 | 250.00 | 2026-09-10 | open | 2026-12-05T07:52:35.556Z
+2026-10-31 | O1 | C1 | 100.00 | 2026-09-05 | shipped | 2026-12-05T07:52:35.556Z
+2026-10-31 | O2 | C2 | 250.00 | 2026-09-10 | shipped | 2026-12-05T07:52:35.556Z
+2026-10-31 | O3 | C3 | 300.00 | 2026-10-15 | open | 2026-12-05T07:52:35.556Z
+2026-11-30 | O2 | C2 | 250.00 | 2026-09-10 | shipped | 2026-12-05T07:52:35.556Z
+2026-11-30 | O3 | C3 | 300.00 | 2026-10-15 | shipped | 2026-12-05T07:52:35.556Z
+2026-11-30 | O4 | C1 | 400.00 | 2026-11-20 | open | 2026-12-05T07:52:35.556Z
+2026-12-31 | O2 | C2 | 250.00 | 2026-09-10 | shipped | 2026-12-05T07:52:29.165Z
+2026-12-31 | O3 | C3 | 300.00 | 2026-10-15 | shipped | 2026-12-05T07:52:29.165Z
+2026-12-31 | O4 | C1 | 400.00 | 2026-11-20 | open | 2026-12-05T07:52:29.165Z
+=== cell: ROWS_60 = """
+update 43f5a80e-881b-463b-85c2-4b6f1ef05641: COMPLETED
+snapshot_date | order_id | customer_id | order_amount | order_date | order_status | loaded_at
+2026-09-30 | O1 | C1 | 100.00 | 2026-09-05 | open | 2026-12-05T07:52:35.556Z
+2026-09-30 | O2 | C2 | 250.00 | 2026-09-10 | open | 2026-12-05T07:52:35.556Z
+2026-10-31 | O1 | C1 | 100.00 | 2026-09-05 | shipped | 2026-12-05T07:52:35.556Z
+2026-10-31 | O2 | C2 | 250.00 | 2026-09-10 | shipped | 2026-12-05T07:52:35.556Z
+2026-10-31 | O3 | C3 | 300.00 | 2026-10-15 | open | 2026-12-05T07:52:35.556Z
+2026-11-30 | O2 | C2 | 250.00 | 2026-09-10 | shipped | 2026-12-05T07:52:35.556Z
+2026-11-30 | O3 | C3 | 300.00 | 2026-10-15 | shipped | 2026-12-05T07:52:35.556Z
+2026-11-30 | O4 | C1 | 400.00 | 2026-11-20 | open | 2026-12-05T07:52:35.556Z
+2026-12-31 | O2 | C2 | 275.00 | 2026-09-10 | shipped | 2026-12-05T07:54:43.229Z
+2026-12-31 | O4 | C1 | 400.00 | 2026-11-20 | open | 2026-12-05T07:54:43.229Z
+2026-12-31 | O5 | C4 | 500.00 | 2026-12-03 | open | 2026-12-05T07:54:43.229Z
+=== cell: w.api_client.do("PUT", f"/api/2.0/pipelines/{pipeline_id}", body=pipeline_spec(n
+update 34f00175-0ce6-4a56-a816-4f57bb5ac00d: COMPLETED
+snapshot_date | order_id | customer_id | order_amount | order_date | order_status | loaded_at
+2026-09-30 | O1 | C1 | 100.00 | 2026-09-05 | open | 2026-12-05T07:52:35.556Z
+2026-09-30 | O2 | C2 | 250.00 | 2026-09-10 | open | 2026-12-05T07:52:35.556Z
+2026-10-31 | O1 | C1 | 100.00 | 2026-09-05 | shipped | 2026-12-05T07:52:35.556Z
+2026-10-31 | O2 | C2 | 250.00 | 2026-09-10 | shipped | 2026-12-05T07:52:35.556Z
+2026-10-31 | O3 | C3 | 300.00 | 2026-10-15 | open | 2026-12-05T07:52:35.556Z
+2026-11-30 | O2 | C2 | 250.00 | 2026-09-10 | shipped | 2026-12-05T07:52:35.556Z
+2026-11-30 | O3 | C3 | 300.00 | 2026-10-15 | shipped | 2026-12-05T07:52:35.556Z
+2026-11-30 | O4 | C1 | 400.00 | 2026-11-20 | open | 2026-12-05T07:52:35.556Z
+2026-12-31 | O2 | C2 | 275.00 | 2026-09-10 | shipped | 2026-12-05T07:54:43.229Z
+2026-12-31 | O4 | C1 | 400.00 | 2026-11-20 | open | 2026-12-05T07:54:43.229Z
+2026-12-31 | O5 | C4 | 500.00 | 2026-12-03 | open | 2026-12-05T07:54:43.229Z
+2027-01-31 | O2 | C2 | 275.00 | 2026-09-10 | shipped | 2026-12-05T07:56:40.160Z
+2027-01-31 | O4 | C1 | 400.00 | 2026-11-20 | open | 2026-12-05T07:56:40.160Z
+2027-01-31 | O5 | C4 | 500.00 | 2026-12-03 | open | 2026-12-05T07:56:40.160Z
+=== cell: results = []
+update_id | flow_name | status | timestamp
+096989a1-0d49-464c-9d16-aa02089613ed | mdp_dev.pattern_bronze_publish.backfill_history | QUEUED | 2026-12-05T07:52:11.683Z
+096989a1-0d49-464c-9d16-aa02089613ed | mdp_dev.pattern_bronze_publish.live_month | QUEUED | 2026-12-05T07:52:11.689Z
+096989a1-0d49-464c-9d16-aa02089613ed | mdp_dev.pattern_bronze_publish.live_month | STARTING | 2026-12-05T07:52:14.195Z
+096989a1-0d49-464c-9d16-aa02089613ed | mdp_dev.pattern_bronze_publish.live_month | RUNNING | 2026-12-05T07:52:20.781Z
+096989a1-0d49-464c-9d16-aa02089613ed | mdp_dev.pattern_bronze_publish.backfill_history | STARTING | 2026-12-05T07:52:24.239Z
+096989a1-0d49-464c-9d16-aa02089613ed | mdp_dev.pattern_bronze_publish.backfill_history | RUNNING | 2026-12-05T07:52:29.584Z
+096989a1-0d49-464c-9d16-aa02089613ed | mdp_dev.pattern_bronze_publish.live_month | None | 2026-12-05T07:52:50.445Z
+096989a1-0d49-464c-9d16-aa02089613ed | pipelines.flowTimeMetrics.missingFlowName | None | 2026-12-05T07:52:50.459Z
+096989a1-0d49-464c-9d16-aa02089613ed | mdp_dev.pattern_bronze_publish.backfill_history | None | 2026-12-05T07:52:50.462Z
+096989a1-0d49-464c-9d16-aa02089613ed | mdp_dev.pattern_bronze_publish.live_month | RUNNING | 2026-12-05T07:53:02.488Z
+096989a1-0d49-464c-9d16-aa02089613ed | mdp_dev.pattern_bronze_publish.live_month | COMPLETED | 2026-12-05T07:53:02.616Z
+096989a1-0d49-464c-9d16-aa02089613ed | mdp_dev.pattern_bronze_publish.backfill_history | RUNNING | 2026-12-05T07:53:21.736Z
+096989a1-0d49-464c-9d16-aa02089613ed | mdp_dev.pattern_bronze_publish.backfill_history | COMPLETED | 2026-12-05T07:53:21.751Z
+096989a1-0d49-464c-9d16-aa02089613ed | mdp_dev.pattern_bronze_publish.live_month | None | 2026-12-05T07:53:21.779Z
+096989a1-0d49-464c-9d16-aa02089613ed | pipelines.flowTimeMetrics.missingFlowName | None | 2026-12-05T07:53:21.782Z
+096989a1-0d49-464c-9d16-aa02089613ed | mdp_dev.pattern_bronze_publish.backfill_history | None | 2026-12-05T07:53:21.784Z
+43f5a80e-881b-463b-85c2-4b6f1ef05641 | mdp_dev.pattern_bronze_publish.backfill_history | QUEUED | 2026-12-05T07:54:18.080Z
+43f5a80e-881b-463b-85c2-4b6f1ef05641 | mdp_dev.pattern_bronze_publish.live_month | QUEUED | 2026-12-05T07:54:18.086Z
+43f5a80e-881b-463b-85c2-4b6f1ef05641 | mdp_dev.pattern_bronze_publish.live_month | STARTING | 2026-12-05T07:54:21.853Z
+43f5a80e-881b-463b-85c2-4b6f1ef05641 | mdp_dev.pattern_bronze_publish.live_month | RUNNING | 2026-12-05T07:54:26.050Z
+43f5a80e-881b-463b-85c2-4b6f1ef05641 | mdp_dev.pattern_bronze_publish.backfill_history | IDLE | 2026-12-05T07:54:29.694Z
+43f5a80e-881b-463b-85c2-4b6f1ef05641 | mdp_dev.pattern_bronze_publish.live_month | None | 2026-12-05T07:55:02.161Z
+43f5a80e-881b-463b-85c2-4b6f1ef05641 | pipelines.flowTimeMetrics.missingFlowName | None | 2026-12-05T07:55:02.174Z
+43f5a80e-881b-463b-85c2-4b6f1ef05641 | mdp_dev.pattern_bronze_publish.live_month | RUNNING | 2026-12-05T07:55:21.543Z
+43f5a80e-881b-463b-85c2-4b6f1ef05641 | mdp_dev.pattern_bronze_publish.live_month | COMPLETED | 2026-12-05T07:55:21.674Z
+43f5a80e-881b-463b-85c2-4b6f1ef05641 | mdp_dev.pattern_bronze_publish.live_month | None | 2026-12-05T07:55:21.701Z
+34f00175-0ce6-4a56-a816-4f57bb5ac00d | mdp_dev.pattern_bronze_publish.backfill_history | QUEUED | 2026-12-05T07:56:15.839Z
+34f00175-0ce6-4a56-a816-4f57bb5ac00d | mdp_dev.pattern_bronze_publish.live_month | QUEUED | 2026-12-05T07:56:15.844Z
+34f00175-0ce6-4a56-a816-4f57bb5ac00d | mdp_dev.pattern_bronze_publish.live_month | STARTING | 2026-12-05T07:56:19.591Z
+34f00175-0ce6-4a56-a816-4f57bb5ac00d | mdp_dev.pattern_bronze_publish.live_month | RUNNING | 2026-12-05T07:56:23.819Z
+34f00175-0ce6-4a56-a816-4f57bb5ac00d | mdp_dev.pattern_bronze_publish.backfill_history | IDLE | 2026-12-05T07:56:27.493Z
+34f00175-0ce6-4a56-a816-4f57bb5ac00d | mdp_dev.pattern_bronze_publish.live_month | None | 2026-12-05T07:57:00.699Z
+34f00175-0ce6-4a56-a816-4f57bb5ac00d | pipelines.flowTimeMetrics.missingFlowName | None | 2026-12-05T07:57:00.713Z
+34f00175-0ce6-4a56-a816-4f57bb5ac00d | mdp_dev.pattern_bronze_publish.live_month | RUNNING | 2026-12-05T07:57:10.034Z
+34f00175-0ce6-4a56-a816-4f57bb5ac00d | mdp_dev.pattern_bronze_publish.live_month | COMPLETED | 2026-12-05T07:57:10.171Z
+34f00175-0ce6-4a56-a816-4f57bb5ac00d | mdp_dev.pattern_bronze_publish.live_month | None | 2026-12-05T07:57:10.196Z
+PASS backfill months equal the backfill table
+PASS backfill months untouched by later updates (backfill_history idle)
+PASS same-month reload replaced 2026-12-31 (O2 changed, O3 removed, O5 added)
+PASS 2026-12-31 unchanged by the next month's load
+PASS new month 2027-01-31 holds every source row
+=== cell: if teardown:
+teardown done
