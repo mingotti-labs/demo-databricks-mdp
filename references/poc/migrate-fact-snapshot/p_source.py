@@ -19,6 +19,7 @@ Kinds:
   s6x     as s6cdf with the documented settings: view with row tracking and
           `pipelines.externalMetadata.enabled`, reader pipeline on PREVIEW; live flow only
           (a materialized view cannot be streamed plainly, so no backfill flow)
+  s6full  as s6x, the new month starts with REFRESH MATERIALIZED VIEW ... FULL
 Steps: setup, u1, reload, month, teardown
 Usage: uv run python p_source.py <kind> <step> --profile <PROFILE> --warehouse <WAREHOUSE_ID>
 """
@@ -150,6 +151,11 @@ AS SELECT * FROM {IN}""",
         "month": [f"REFRESH MATERIALIZED VIEW {SRC}"],
         "note": "materialized view, documented change feed settings, reader on PREVIEW",
     },
+}
+KINDS["s6full"] = {
+    **KINDS["s6x"],
+    "month": [f"REFRESH MATERIALIZED VIEW {SRC} FULL"],
+    "note": "as s6x, the new month starts with a full refresh of the view",
 }
 
 

@@ -110,6 +110,61 @@ change: Auto CDC SCD2 yes; snapshot flow no (`MULTI_QUERY_SNAPSHOT_TARGET_NOT_SU
 a materialized view as the target: no, it is filled by its own single query only, so
 history and live would have to be one `UNION` (and it rebuilds, losing past months).
 
+**Fix for an S6 source: keep the materialized view, with the change feed settings and a full
+refresh at the start of each month** (probe `s6full`). The client's view is usually
+`CREATE OR REFRESH MATERIALIZED VIEW v AS SELECT * FROM t`, owned by their own pipeline. It
+stays in that pipeline, so the orchestration stays in pipelines:
+```sql
+CREATE OR REFRESH MATERIALIZED VIEW v
+TBLPROPERTIES ('delta.enableRowTracking' = 'true', 'pipelines.externalMetadata.enabled' = 'true')
+AS SELECT * FROM t;
+```
+```python
+@dp.materialized_view(
+    name="v",
+    table_properties={"delta.enableRowTracking": "true", "pipelines.externalMetadata.enabled": "true"},
+)
+def v():
+    return spark.read.table("t")
+```
+Within a month the view refreshes as usual and its change feed carries the real changes. At
+the start of each month it is refreshed in full, and the full refresh puts every row in the
+change feed, so the new month is complete. The snapshot pipeline (a different pipeline, D3) runs
+on the PREVIEW channel with `pipelines.externalMetadata.enabled = true` in its configuration.
+Limits: the change feed read is Beta; a materialized view cannot be the backfill source (the
+backfill is a Delta table copy anyway). Probed with `REFRESH MATERIALIZED VIEW v FULL` on a SQL
+view; for a view owned by a pipeline the same step is that pipeline's update with a full
+refresh of `v` only (`full_refresh_selection`), not probed. A full refresh on every run was not
+probed either.
+
+**Fallback, when the Beta settings are not acceptable: replace the view with a Delta table that
+a job task rewrites** (the S3 row with change data feed on, P1 to P5). A pipeline cannot own a
+plain Delta table, so this moves the write out of pipelines into a job task (a SQL task or a
+notebook) run before the snapshot pipeline. First check `t` itself: if `t` already meets the
+requirement, the live view reads `t` and no copy is needed.
+
+Once, at the cut-over (dropping the view is the client's decision; anything reading it keeps
+the same name):
+```sql
+DROP MATERIALIZED VIEW IF EXISTS cat.sch.v;
+CREATE TABLE cat.sch.v TBLPROPERTIES (delta.enableChangeDataFeed = true)
+AS SELECT * FROM cat.sch.t;
+```
+Every load, in place of the view's refresh:
+```sql
+INSERT OVERWRITE cat.sch.v SELECT * FROM cat.sch.t;
+```
+The same in Python, for a notebook task:
+```python
+spark.table("cat.sch.t").write.mode("overwrite").saveAsTable("cat.sch.v")
+```
+Not `CREATE OR REPLACE TABLE` on every load and not `overwriteSchema`: both replace the table
+rather than rewrite its rows, which was not probed as a live source. A column added to `t`
+makes the overwrite fail until it is added to `v` (`ALTER TABLE ... ADD COLUMN`). Evidence:
+the SQL form is P1 to P5. The Python form is not probed yet: the probes run SQL on a warehouse,
+and a DataFrame write needs a notebook or job run. Until it is probed, `spark.sql("INSERT
+OVERWRITE ...")` in the notebook is the proven Python option.
+
 ### D7. The skill checks the source first
 Step 1 of the skill runs read-only queries on the client's backfill table and live source
 (`information_schema.tables`, `DESCRIBE DETAIL`, `SHOW TBLPROPERTIES`, `DESCRIBE HISTORY`),
