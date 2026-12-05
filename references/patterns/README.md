@@ -159,7 +159,7 @@ rerun of the notebook removes the old pipeline and its target first. Slots while
 
 **What the sources must be** (probes in `references/poc/migrate-fact-snapshot/`, matrix in its README):
 
-| End | Works | Does not work |
+| End | ✅ Works | ❌ Does not work |
 |---|---|---|
 | Backfill (read once) | any Delta table or streaming table | a materialized view (copy it into a Delta table) |
 | Live, within a month | Delta or streaming table with change data feed on; materialized view with row tracking and `pipelines.externalMetadata.enabled`, owned by another pipeline, read on PREVIEW (Beta) | feed off (fails at the first change); append-only (changes and removals lost); a view in the same pipeline |
