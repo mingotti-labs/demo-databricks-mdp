@@ -78,8 +78,8 @@ def main() -> None:
 
     user = cli(p, "current-user", "me")["userName"]
     remotes = []
-    for skill, target in [("bronze-publish-scd2-autocdc-backfill-snapshot-sql", "zz_skill_plain"),
-                          ("bronze-publish-scd2-autocdc-backfill-snapshot-sid-sql", "zz_skill_sid")]:
+    for skill, target in [("scd2-autocdc-backfill-snapshot-sql", "zz_skill_plain"),
+                          ("scd2-autocdc-backfill-snapshot-sid-sql", "zz_skill_sid")]:
         local = Path(__file__).parent / f"skill_check_{target}.sql"
         local.write_text(fill(skill, target), newline="\n")
         remote = f"/Workspace/Users/{user}/poc/scd2-history-migration/skill_check/{target}.sql"

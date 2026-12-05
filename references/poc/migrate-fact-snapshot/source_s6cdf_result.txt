@@ -1,0 +1,18 @@
+=== kind s6cdf: materialized view (SQL), change feed on, read through its change feed; step setup
+--- pipeline 4bc668cd-b576-476b-897d-ea225e18a479
+=== kind s6cdf: materialized view (SQL), change feed on, read through its change feed; step u1
+--- update 293489d5-1984-442b-a0ca-1d2ce3a49bce: FAILED
+   ERROR: [MATERIALIZED_VIEW_CDF_REQUIRES_EXTERNAL_METADATA] Change Data Feed reads from Materialized Views require external metadata. For more information, see https://docs.databricks.com/ldp/cdc-advanced#read-a-change-data-feed-from-a-materialized-view. SQLSTATE: 0A000
+   ERROR: [STREAMING_FROM_MATERIALIZED_VIEW] Cannot stream from Materialized View `mdp_dev`.`pattern_bronze_publish`.`zz_src`. Streaming from Materialized Views is not supported. SQLSTATE: 0A000
+   ERROR: [MATERIALIZED_VIEW_CDF_REQUIRES_EXTERNAL_METADATA] Change Data Feed reads from Materialized Views require external metadata. For more information, see https://docs.databricks.com/ldp/cdc-advanced#read-a-change-data-feed-from-a-materialized-view. SQLSTATE: 0A000
+=== kind s6cdf: materialized view (SQL), change feed on, read through its change feed; step reload
+--- update a5de973a-8eaf-4b02-9e02-c1922b10fb59: FAILED
+   ERROR: [STREAMING_FROM_MATERIALIZED_VIEW] Cannot stream from Materialized View `mdp_dev`.`pattern_bronze_publish`.`zz_src`. Streaming from Materialized Views is not supported. SQLSTATE: 0A000
+   ERROR: [MATERIALIZED_VIEW_CDF_REQUIRES_EXTERNAL_METADATA] Change Data Feed reads from Materialized Views require external metadata. For more information, see https://docs.databricks.com/ldp/cdc-advanced#read-a-change-data-feed-from-a-materialized-view. SQLSTATE: 0A000
+   ERROR: [STREAMING_FROM_MATERIALIZED_VIEW] Cannot stream from Materialized View `mdp_dev`.`pattern_bronze_publish`.`zz_src`. Streaming from Materialized Views is not supported. SQLSTATE: 0A000
+=== kind s6cdf: materialized view (SQL), change feed on, read through its change feed; step month
+--- update 74f75576-3c09-4469-bed4-631b808ebbeb: FAILED
+   ERROR: [STREAMING_FROM_MATERIALIZED_VIEW] Cannot stream from Materialized View `mdp_dev`.`pattern_bronze_publish`.`zz_src`. Streaming from Materialized Views is not supported. SQLSTATE: 0A000
+   ERROR: [MATERIALIZED_VIEW_CDF_REQUIRES_EXTERNAL_METADATA] Change Data Feed reads from Materialized Views require external metadata. For more information, see https://docs.databricks.com/ldp/cdc-advanced#read-a-change-data-feed-from-a-materialized-view. SQLSTATE: 0A000
+   ERROR: [STREAMING_FROM_MATERIALIZED_VIEW] Cannot stream from Materialized View `mdp_dev`.`pattern_bronze_publish`.`zz_src`. Streaming from Materialized Views is not supported. SQLSTATE: 0A000
+left in schema: []

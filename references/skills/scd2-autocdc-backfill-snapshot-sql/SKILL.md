@@ -1,5 +1,5 @@
 ---
-name: bronze-publish-scd2-autocdc-backfill-snapshot-sql
+name: scd2-autocdc-backfill-snapshot-sql
 description: Writes the Lakeflow pipeline .sql file that moves a legacy SCD type 2 table (with start/end date columns) into a pipeline-owned SCD2 streaming table with its history, then keeps it current from a materialized view that has no change timestamp. Use when the live source is a materialized view (full current state per refresh) and the history must keep the legacy dates.
 ---
 
@@ -26,7 +26,7 @@ Derived: `{{source_catalog}}`, `{{source_schema}}`, `{{source_name}}` from `{{so
 ## Steps
 
 1. Collect the inputs; confirm the source is a materialized view (otherwise use
-   `bronze-publish-scd2-autocdc-backfill-stream-sql`).
+   `scd2-autocdc-backfill-stream-sql`).
 2. Read `assets/template.sql`; replace every placeholder; change nothing else.
 3. Write the file as `{{target}}.sql` (or where the user says) and print the "Before you run" notes.
    Only for an unclear request, read `references/examples.md`.

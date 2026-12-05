@@ -1,0 +1,38 @@
+=== kind s6full: as s6x, the new month starts with a full refresh of the view; step setup
+--- pipeline 5853a568-1d7d-4b7f-9323-41bfabe4cfa2
+=== kind s6full: as s6x, the new month starts with a full refresh of the view; step u1
+--- update 723467bd-7e62-4747-9915-313b6d275608: COMPLETED
+--- target
+   ['2026-12-31', 'O2', 'C2', '250.00', '2026-09-10', 'shipped']
+   ['2026-12-31', 'O3', 'C3', '300.00', '2026-10-15', 'shipped']
+   ['2026-12-31', 'O4', 'C1', '400.00', '2026-11-20', 'open']
+--- backfill end: Nov vs source (expect none)
+   ['only in source', 'O2', 'C2', '250.00', '2026-09-10', 'shipped']
+   ['only in source', 'O3', 'C3', '300.00', '2026-10-15', 'shipped']
+   ['only in source', 'O4', 'C1', '400.00', '2026-11-20', 'open']
+--- live end: Dec vs source (expect none)
+=== kind s6full: as s6x, the new month starts with a full refresh of the view; step reload
+--- update 402fbd40-4634-480e-a2f0-a6ba9707c15d: COMPLETED
+--- target
+   ['2026-12-31', 'O2', 'C2', '275.00', '2026-09-10', 'shipped']
+   ['2026-12-31', 'O4', 'C1', '400.00', '2026-11-20', 'open']
+   ['2026-12-31', 'O5', 'C4', '500.00', '2026-12-03', 'open']
+--- same month: Dec vs source (expect none)
+=== kind s6full: as s6x, the new month starts with a full refresh of the view; step month
+--- update 1b8b5066-78a2-4cf0-818e-6101298829da: COMPLETED
+--- target
+   ['2026-12-31', 'O2', 'C2', '275.00', '2026-09-10', 'shipped']
+   ['2026-12-31', 'O4', 'C1', '400.00', '2026-11-20', 'open']
+   ['2026-12-31', 'O5', 'C4', '500.00', '2026-12-03', 'open']
+   ['2027-01-31', 'O2', 'C2', '275.00', '2026-09-10', 'shipped']
+   ['2027-01-31', 'O4', 'C1', '400.00', '2026-11-20', 'open']
+   ['2027-01-31', 'O5', 'C4', '500.00', '2026-12-03', 'open']
+--- new month: Jan vs source (expect none)
+=== kind s6full: as s6x, the new month starts with a full refresh of the view; step teardown
+dropped zz_tgt
+dropped zz_in
+dropped zz_src
+dropped event_log_ee5e9a46_eadb_4c97_8a2d_b559c700bba7
+dropped __materialization_mat_5853a568_1d7d_4b7f_9323_41bfabe4cfa2_zz_tgt_1
+dropped __materialization_mat_ee5e9a46_eadb_4c97_8a2d_b559c700bba7_zz_src_1
+left in schema: []

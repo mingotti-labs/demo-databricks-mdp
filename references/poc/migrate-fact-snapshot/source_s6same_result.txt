@@ -1,0 +1,24 @@
+=== kind s6same: as s6full, but the view is defined in the snapshot pipeline itself; step setup
+--- pipeline 6ba18134-9629-4758-91c2-79a9fd9b46bd
+=== kind s6same: as s6full, but the view is defined in the snapshot pipeline itself; step u1
+--- update 31aa964f-afbb-4a89-aac9-7fb85bc39543: FAILED
+   ERROR: [UNRESOLVED_COLUMN.WITH_SUGGESTION] A column, variable, or function parameter with name `_change_type` cannot be resolved. Did you mean one of the following? [`customer_id`, `order_date`, `order_id`, `order_status`, `order_amount`]. SQLSTATE: 42703
+   ERROR: [UNRESOLVED_COLUMN.WITH_SUGGESTION] A column, variable, or function parameter with name `_change_type` cannot be resolved. Did you mean one of the following? [`customer_id`, `order_date`, `order_id`, `order_status`, `order_amount`]. SQLSTATE: 42703
+=== kind s6same: as s6full, but the view is defined in the snapshot pipeline itself; step reload
+--- update 6e13c456-5992-4d6d-92a8-596deaf1e44f: FAILED
+   ERROR: [UNRESOLVED_COLUMN.WITH_SUGGESTION] A column, variable, or function parameter with name `_change_type` cannot be resolved. Did you mean one of the following? [`customer_id`, `order_date`, `order_id`, `order_status`, `order_amount`]. SQLSTATE: 42703
+   ERROR: [UNRESOLVED_COLUMN.WITH_SUGGESTION] A column, variable, or function parameter with name `_change_type` cannot be resolved. Did you mean one of the following? [`customer_id`, `order_date`, `order_id`, `order_status`, `order_amount`]. SQLSTATE: 42703
+=== kind s6same: as s6full, but the view is defined in the snapshot pipeline itself; step month
+--- update 0f866c59-9579-4a95-ae38-8577fda94f32: COMPLETED
+--- target
+--- new month: Jan vs source (expect none)
+   ['only in source', 'O4', 'C1', '400.00', '2026-11-20', 'open']
+   ['only in source', 'O2', 'C2', '275.00', '2026-09-10', 'shipped']
+   ['only in source', 'O5', 'C4', '500.00', '2026-12-03', 'open']
+=== kind s6same: as s6full, but the view is defined in the snapshot pipeline itself; step teardown
+dropped zz_src
+dropped zz_tgt
+dropped zz_in
+dropped __materialization_mat_6ba18134_9629_4758_91c2_79a9fd9b46bd_zz_tgt_1
+dropped __materialization_mat_6ba18134_9629_4758_91c2_79a9fd9b46bd_zz_src_1
+left in schema: []

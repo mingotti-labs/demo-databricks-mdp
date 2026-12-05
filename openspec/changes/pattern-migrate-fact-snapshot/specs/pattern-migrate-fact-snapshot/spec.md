@@ -52,12 +52,13 @@ so that, for that `snapshot_date`, the table holds exactly the rows of the last 
 - **THEN** that month's changed row holds the new amount, the new order is present and the
   missing order is gone, and every earlier month is unchanged
 
-### Requirement: Full refresh refused
+### Requirement: Full refresh does not reset the table
 `sales_order_snapshot` SHALL carry `pipelines.reset.allowed = false`.
 
 #### Scenario: Full refresh requested
 - **WHEN** a full refresh of the pipeline is started
-- **THEN** it is refused and the table is unchanged
+- **THEN** the update runs like a normal update: the table is not reset, earlier months are
+  unchanged and the once-only backfill flow does not run again
 
 ### Requirement: Results checked in the notebook
 The checks step SHALL verify the three scenarios above against the table and the pipeline's
@@ -81,7 +82,7 @@ flow, whether a once-only flow and a separate live flow can write the same targe
   action, if any, is needed first
 
 ### Requirement: Skill for a real table
-`references/skills/bronze-publish-fact-snapshot-autocdc-backfill-stream-sql/` SHALL hold a
+`references/skills/fact-snapshot-autocdc-backfill-stream-sql/` SHALL hold a
 skill in the same format as the SCD2 migration skills. It SHALL first check the given
 backfill table and live source read-only, name the row each belongs to and the actions
 needed, and write the pipeline file for the key columns and target only when no action is

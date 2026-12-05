@@ -3,8 +3,9 @@
 # pattern. A pattern_bronze table is named after its pattern file, so the register
 # ID is "bronze_" + table name (the four lakeflow_query_postgresql_<table> tables share
 # the ID bronze_lakeflow_query_postgresql); a pattern_bronze_publish table is named by the ID.
-# The SCD2 migration notebooks use the engagement's table names (asset_*) and tag their
-# own target, so pattern_bronze_publish tables not named bronze_publish_* are skipped.
+# The SCD2 and fact snapshot migration notebooks use the engagement's table names (asset_*,
+# sales_order_*) and tag their own target, so pattern_bronze_publish tables not named
+# bronze_publish_* are skipped.
 # Idempotent; run after the pattern pipelines.
 dbutils.widgets.text("catalog", "")
 catalog = dbutils.widgets.get("catalog")

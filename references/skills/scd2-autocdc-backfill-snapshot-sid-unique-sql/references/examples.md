@@ -13,7 +13,7 @@
 
 ## Filled inputs for the first prompt
 
-As in `bronze-publish-scd2-autocdc-backfill-snapshot-sid-sql`, plus `{{target_catalog}}` = `main`,
+As in `scd2-autocdc-backfill-snapshot-sid-sql`, plus `{{target_catalog}}` = `main`,
 `{{target_schema}}` = `dw`, `{{cutover}}` = `2025-05-01`. The view file:
 
 ```sql

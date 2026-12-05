@@ -143,3 +143,27 @@ before the cut-over. After the first update, each run processes only new refresh
   `information_schema` to find them.
 - The SDK on serverless notebooks has no folder (glob) library class; the notebooks create the pipeline
   through the REST API.
+
+## Fact snapshot migration (`bronze_publish_fact_snapshot_autocdc_backfill_stream_sql`)
+
+The notebook in `src/bronze_publish/` moves a monthly fact snapshot (`sales_order_snapshot`, one row per
+order per month end) into a pipeline-owned streaming table. Two Auto CDC SCD1 flows keyed
+`(snapshot_date, order_id)`: `backfill_history` (`AUTO CDC ONCE`) streams `sales_order_backfill`, the
+client's `CREATE OR REPLACE TABLE ... AS SELECT * FROM <legacy>` copy, in the first update only;
+`live_month` reads `sales_order_source` through the temporary view `sales_order_live`, which stamps
+`last_day(current_date())`. Every load replaces the current month with all source rows; earlier months
+stay. Steps 10 to 90 as in the SCD2 notebooks; step 70 runs a second month with the test-only widget
+`as_of_date`. The target sets `pipelines.reset.allowed = false`, so a full refresh does not reset it; a
+rerun of the notebook removes the old pipeline and its target first. Slots while it exists: 4. Skill:
+`references/skills/fact-snapshot-autocdc-backfill-stream-sql/` (checks both sources first).
+
+**What the sources must be** (probes in `references/poc/migrate-fact-snapshot/`, matrix in its README):
+
+| End | ✅ Works | ❌ Does not work |
+|---|---|---|
+| Backfill (read once) | any Delta table or streaming table | a materialized view (copy it into a Delta table) |
+| Live, within a month | Delta or streaming table with change data feed on; materialized view with row tracking and `pipelines.externalMetadata.enabled`, owned by another pipeline, read on PREVIEW (Beta) | feed off (fails at the first change); append-only (changes and removals lost); a view in the same pipeline |
+| Live, a new month | a full rewrite: `INSERT OVERWRITE` with the feed on, or a full refresh of the view at month start | anything that sends only changes (`MERGE`, Auto CDC, incremental refresh): the month is empty |
+
+A month whose load is skipped gets no rows. Both flows' `SEQUENCE BY` need the same type, nullability
+included.

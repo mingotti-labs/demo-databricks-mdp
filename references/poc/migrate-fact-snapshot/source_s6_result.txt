@@ -1,0 +1,23 @@
+=== kind s6: materialized view (SQL), plain stream; step setup
+--- pipeline f5716541-07d4-4fba-a2fa-ff22df2b9512
+=== kind s6: materialized view (SQL), plain stream; step u1
+--- update 55cd4696-6e8c-4327-acb5-aa5f5a2c55ef: FAILED
+   ERROR: [STREAMING_FROM_MATERIALIZED_VIEW] Cannot stream from Materialized View `mdp_dev`.`pattern_bronze_publish`.`zz_src`. Streaming from Materialized Views is not supported. SQLSTATE: 0A000
+   ERROR: [STREAMING_FROM_MATERIALIZED_VIEW] Cannot stream from Materialized View `mdp_dev`.`pattern_bronze_publish`.`zz_src`. Streaming from Materialized Views is not supported. SQLSTATE: 0A000
+   ERROR: [STREAMING_FROM_MATERIALIZED_VIEW] Cannot stream from Materialized View `mdp_dev`.`pattern_bronze_publish`.`zz_src`. Streaming from Materialized Views is not supported. SQLSTATE: 0A000
+=== kind s6: materialized view (SQL), plain stream; step reload
+--- update 3cc87f5d-5533-4fc4-87f0-dd62e3f0438e: FAILED
+   ERROR: [STREAMING_FROM_MATERIALIZED_VIEW] Cannot stream from Materialized View `mdp_dev`.`pattern_bronze_publish`.`zz_src`. Streaming from Materialized Views is not supported. SQLSTATE: 0A000
+   ERROR: [STREAMING_FROM_MATERIALIZED_VIEW] Cannot stream from Materialized View `mdp_dev`.`pattern_bronze_publish`.`zz_src`. Streaming from Materialized Views is not supported. SQLSTATE: 0A000
+   ERROR: [STREAMING_FROM_MATERIALIZED_VIEW] Cannot stream from Materialized View `mdp_dev`.`pattern_bronze_publish`.`zz_src`. Streaming from Materialized Views is not supported. SQLSTATE: 0A000
+=== kind s6: materialized view (SQL), plain stream; step month
+--- update e1afb60f-4559-4a9b-853b-df03096c7b6d: FAILED
+   ERROR: [STREAMING_FROM_MATERIALIZED_VIEW] Cannot stream from Materialized View `mdp_dev`.`pattern_bronze_publish`.`zz_src`. Streaming from Materialized Views is not supported. SQLSTATE: 0A000
+   ERROR: [STREAMING_FROM_MATERIALIZED_VIEW] Cannot stream from Materialized View `mdp_dev`.`pattern_bronze_publish`.`zz_src`. Streaming from Materialized Views is not supported. SQLSTATE: 0A000
+   ERROR: [STREAMING_FROM_MATERIALIZED_VIEW] Cannot stream from Materialized View `mdp_dev`.`pattern_bronze_publish`.`zz_src`. Streaming from Materialized Views is not supported. SQLSTATE: 0A000
+=== kind s6: materialized view (SQL), plain stream; step teardown
+dropped zz_src
+dropped zz_in
+dropped event_log_470ebc7c_4b76_4d1c_9758_e838258d2db6
+dropped __materialization_mat_470ebc7c_4b76_4d1c_9758_e838258d2db6_zz_src_1
+left in schema: []

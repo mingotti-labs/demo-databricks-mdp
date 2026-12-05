@@ -281,6 +281,22 @@ after it. Consumers read the view. Notebook:
 `references/patterns/src/bronze_publish/bronze_publish_scd2_autocdc_backfill_snapshot_sid_unique_sql.py`.
 Used by: none (engagement reference). Evidence: `dev` (probe P4 and notebook run).
 
+### bronze_publish_fact_snapshot_autocdc_backfill_stream_sql
+Migrates a monthly fact snapshot (one row per key per month end) from notebooks into a
+pipeline-owned streaming table: a once-only Auto CDC SCD1 flow streams the backfill table
+(the client's copy of the legacy table), and a live Auto CDC SCD1 flow reads the source's
+change data feed through a temporary view that stamps `last_day(current_date())`, keyed
+`(snapshot_date, order_id)`, so every load replaces the current month and earlier months
+stay. The live source must be rewritten in full on every load with its change data feed on
+(or be a materialized view with the change feed settings, owned by another pipeline and
+refreshed in full at month start, Beta). `pipelines.reset.allowed = false`: a full refresh
+leaves the table as it is. Notebook:
+`references/patterns/src/bronze_publish/bronze_publish_fact_snapshot_autocdc_backfill_stream_sql.py`
+(tables `sales_order_backfill`, `sales_order_source`, `sales_order_snapshot`); skill
+`references/skills/fact-snapshot-autocdc-backfill-stream-sql/`. Used by: none (engagement
+reference). Evidence: `dev` (probes P1 to P6, source matrix, notebook runs, skill check,
+`references/poc/migrate-fact-snapshot/`).
+
 ## Data quality
 
 ### bronze_quarantine_null_key_python

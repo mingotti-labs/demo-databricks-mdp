@@ -310,6 +310,19 @@ Folder `references/poc/scd2-history-migration/` (`probe.py` helpers, one script 
 | P3 | Can a once-only backfill and a streaming Auto CDC flow over the change feed of an append-only source without a timestamp share the SCD2 target, sequenced by `_commit_timestamp`? | Yes. `FROM STREAM(t) WITH (readChangeFeed = true)` works in SQL; in update 1 both flows ran together and the result was ordered by sequence (legacy dates exact, the changed asset at its commit time, the unchanged one with no new version); update 2: a re-appended row equal to the open version opened no version, the new rows landed at their commit time, `backfill_history` `IDLE`; update 3: no change (`p3_pipeline.sql`, `p3_result.txt`). |
 | P4 | Surrogate key (`asset_sid`) in the snapshot flow: does a live row that reuses the open legacy key for the same row hash (else `xxhash64(row_hash)`) keep the history's keys and open no version when unchanged; what key does a row get when it changes back; can the pipeline read its own target to tell (variant B)? | A (inline rows, 4 updates): legacy keys kept, unchanged rows no version, the duplicate hash took the newest legacy row (303, not 301), a NULL value got a key, changed and new rows got new keys; a row back at its open legacy values got the old key again (103 and 303 each on two versions). The query "legacy key up to the cut-over, `xxhash64(row_hash, __START_AT)` after" gave one key per version (`p4.py`, `p4_pipeline_a.sql`, `p4a_result.txt`). B refused: `Graph is not topologically sorted. There is a cycle between asset_current and ...zz_p4_migrated` (`p4_pipeline_b.sql`, `p4b_result.txt`). |
 
+## pattern-migrate-fact-snapshot (change pattern-migrate-fact-snapshot)
+
+Folder `references/poc/migrate-fact-snapshot/` (`probe.py` helpers, `p1.py`, `p_source.py`; full
+source matrix in its README).
+
+| Probe | Question | Answer |
+|---|---|---|
+| P1, P2 | Can a once-only SCD1 Auto CDC flow (backfill) and a live SCD1 Auto CDC flow fill one target keyed `(snapshot_date, order_id)`? | Yes; backfill `IDLE` from the second update. Both flows' `SEQUENCE BY` need the same type including nullability (`had different sequencing types` until `coalesce(_commit_version, 0)`) (`p1_result*.txt`, `p2_result.txt`). |
+| P3, P4 | Does an `INSERT OVERWRITE` of a source with change data feed replace the month (change, add, remove)? | Yes: one commit with a delete per old row and an insert per new row; sequence `STRUCT(_commit_version, event_rank)` applies the delete first; other months unchanged (`p3p4_result.txt`). |
+| P5 | New month; new month without a reload; full refresh with `pipelines.reset.allowed = false`? | The new month equals the source; without a reload the month is empty; a full refresh is not refused, runs as a normal update, the table is not reset and the backfill stays `IDLE` (`p5*_result.txt`, `p5full_events.txt`). |
+| Source matrix | Which sources work at the backfill end and the live end (first month, same month, new month)? | Backfill: any Delta table or streaming table, not a materialized view. Live, all checks: only a Delta table rewritten by `INSERT OVERWRITE` with change data feed on, or a materialized view with row tracking and `pipelines.externalMetadata.enabled`, read from another pipeline on PREVIEW, refreshed in full at the start of each month (Beta). Every other kind fails or gives an empty new month (`source_*_result.txt`). |
+| P6 | Can the view be defined in the snapshot pipeline itself? | No: the update fails, `_change_type` cannot be resolved; the change feed read is not applied to a view of the same pipeline, as documented (`source_s6same_result.txt`). |
+
 ## monitor pages heatmaps (design 2026-12-02)
 
 Folder `references/poc/vega-treemap/` (`build_probe.py`, `sector_change.sql`, `probe_dashboard.json`, `result.txt`).

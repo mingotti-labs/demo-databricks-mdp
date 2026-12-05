@@ -1,0 +1,41 @@
+=== kind s1: append-only: O2 cannot change and O3 cannot be removed; next month nothing new arrives; step setup
+--- pipeline 5d00f366-7fb1-4322-8d8a-3197ce698a29
+=== kind s1: append-only: O2 cannot change and O3 cannot be removed; next month nothing new arrives; step u1
+--- update 47588067-64c8-4b9c-9021-f54f3b7c0422: COMPLETED
+--- target
+   ['2026-11-30', 'O2', 'C2', '250.00', '2026-09-10', 'shipped']
+   ['2026-11-30', 'O3', 'C3', '300.00', '2026-10-15', 'shipped']
+   ['2026-11-30', 'O4', 'C1', '400.00', '2026-11-20', 'open']
+   ['2026-12-31', 'O2', 'C2', '250.00', '2026-09-10', 'shipped']
+   ['2026-12-31', 'O3', 'C3', '300.00', '2026-10-15', 'shipped']
+   ['2026-12-31', 'O4', 'C1', '400.00', '2026-11-20', 'open']
+--- backfill end: Nov vs source (expect none)
+--- live end: Dec vs source (expect none)
+=== kind s1: append-only: O2 cannot change and O3 cannot be removed; next month nothing new arrives; step reload
+--- update 779a3c1a-a85a-42f0-a1c3-4bea54efd0eb: COMPLETED
+--- target
+   ['2026-11-30', 'O2', 'C2', '250.00', '2026-09-10', 'shipped']
+   ['2026-11-30', 'O3', 'C3', '300.00', '2026-10-15', 'shipped']
+   ['2026-11-30', 'O4', 'C1', '400.00', '2026-11-20', 'open']
+   ['2026-12-31', 'O2', 'C2', '250.00', '2026-09-10', 'shipped']
+   ['2026-12-31', 'O3', 'C3', '300.00', '2026-10-15', 'shipped']
+   ['2026-12-31', 'O4', 'C1', '400.00', '2026-11-20', 'open']
+   ['2026-12-31', 'O5', 'C4', '500.00', '2026-12-03', 'open']
+--- same month: Dec vs source (expect none)
+=== kind s1: append-only: O2 cannot change and O3 cannot be removed; next month nothing new arrives; step month
+--- update 47cadcec-84ed-488d-aa8f-f0c7bc77ddd9: COMPLETED
+--- target
+   ['2026-11-30', 'O2', 'C2', '250.00', '2026-09-10', 'shipped']
+   ['2026-11-30', 'O3', 'C3', '300.00', '2026-10-15', 'shipped']
+   ['2026-11-30', 'O4', 'C1', '400.00', '2026-11-20', 'open']
+   ['2026-12-31', 'O2', 'C2', '250.00', '2026-09-10', 'shipped']
+   ['2026-12-31', 'O3', 'C3', '300.00', '2026-10-15', 'shipped']
+   ['2026-12-31', 'O4', 'C1', '400.00', '2026-11-20', 'open']
+   ['2026-12-31', 'O5', 'C4', '500.00', '2026-12-03', 'open']
+--- new month: Jan vs source (expect none)
+   ['only in source', 'O2', 'C2', '250.00', '2026-09-10', 'shipped']
+   ['only in source', 'O4', 'C1', '400.00', '2026-11-20', 'open']
+   ['only in source', 'O3', 'C3', '300.00', '2026-10-15', 'shipped']
+   ['only in source', 'O5', 'C4', '500.00', '2026-12-03', 'open']
+=== kind s1: append-only: O2 cannot change and O3 cannot be removed; next month nothing new arrives; step teardown
+left in schema: []

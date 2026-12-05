@@ -1,0 +1,26 @@
+=== kind s3: INSERT OVERWRITE without change feed; step setup
+--- pipeline 9f1d93b4-c520-4cc5-89a6-b0d8d3dffbb1
+=== kind s3: INSERT OVERWRITE without change feed; step u1
+--- update 19a05467-a843-42c5-bd94-4d7535b418d3: COMPLETED
+--- target
+   ['2026-11-30', 'O2', 'C2', '250.00', '2026-09-10', 'shipped']
+   ['2026-11-30', 'O3', 'C3', '300.00', '2026-10-15', 'shipped']
+   ['2026-11-30', 'O4', 'C1', '400.00', '2026-11-20', 'open']
+   ['2026-12-31', 'O2', 'C2', '250.00', '2026-09-10', 'shipped']
+   ['2026-12-31', 'O3', 'C3', '300.00', '2026-10-15', 'shipped']
+   ['2026-12-31', 'O4', 'C1', '400.00', '2026-11-20', 'open']
+--- backfill end: Nov vs source (expect none)
+--- live end: Dec vs source (expect none)
+=== kind s3: INSERT OVERWRITE without change feed; step reload
+--- update 8c7b5111-5248-4a2a-91de-f433cd98e159: FAILED
+   ERROR: [STREAM_FAILED] Query [id = ce0eb5ae-43b4-40f9-8726-4d7ac8443e52, runId = 8b4136fa-3b83-4199-b480-2408711c9275] terminated with exception: [DELTA_SOURCE_TABLE_IGNORE_CHANGES] Detected a data update (for example WRITE (Map(mode -> "Overwrite", statsOnLoad -> true, partitionBy -> "[]"))) in the source table at version 2. This is currently not supported. If this is going to happen regularly
+   ERROR: [DELTA_SOURCE_TABLE_IGNORE_CHANGES] Detected a data update (for example WRITE (Map(mode -> "Overwrite", statsOnLoad -> true, partitionBy -> "[]"))) in the source table at version 2. This is currently not supported. If this is going to happen regularly and you are okay to skip changes, set the option 'skipChangeCommits' to 'true'. If you would like the data update to be reflected, please 
+   ERROR: [STREAM_FAILED] Query [id = ce0eb5ae-43b4-40f9-8726-4d7ac8443e52, runId = 8b4136fa-3b83-4199-b480-2408711c9275] terminated with exception: [DELTA_SOURCE_TABLE_IGNORE_CHANGES] Detected a data update (for example WRITE (Map(mode -> "Overwrite", statsOnLoad -> true, partitionBy -> "[]"))) in the source table at version 2. This is currently not supported. If this is going to happen regularly
+   ERROR: [DELTA_SOURCE_TABLE_IGNORE_CHANGES] Detected a data update (for example WRITE (Map(mode -> "Overwrite", statsOnLoad -> true, partitionBy -> "[]"))) in the source table at version 2. This is currently not supported. If this is going to happen regularly and you are okay to skip changes, set the option 'skipChangeCommits' to 'true'. If you would like the data update to be reflected, please 
+=== kind s3: INSERT OVERWRITE without change feed; step month
+--- update 83ec306f-ee5e-4589-b6d6-7dff67f77ff6: FAILED
+   ERROR: [STREAM_FAILED] Query [id = ce0eb5ae-43b4-40f9-8726-4d7ac8443e52, runId = 6a547879-98c1-41f6-875a-cb09d457ae69] terminated with exception: [DELTA_SOURCE_TABLE_IGNORE_CHANGES] Detected a data update (for example WRITE (Map(mode -> "Overwrite", statsOnLoad -> true, partitionBy -> "[]"))) in the source table at version 2. This is currently not supported. If this is going to happen regularly
+   ERROR: [DELTA_SOURCE_TABLE_IGNORE_CHANGES] Detected a data update (for example WRITE (Map(mode -> "Overwrite", statsOnLoad -> true, partitionBy -> "[]"))) in the source table at version 2. This is currently not supported. If this is going to happen regularly and you are okay to skip changes, set the option 'skipChangeCommits' to 'true'. If you would like the data update to be reflected, please 
+   ERROR: [STREAM_FAILED] Query [id = ce0eb5ae-43b4-40f9-8726-4d7ac8443e52, runId = 6a547879-98c1-41f6-875a-cb09d457ae69] terminated with exception: [DELTA_SOURCE_TABLE_IGNORE_CHANGES] Detected a data update (for example WRITE (Map(mode -> "Overwrite", statsOnLoad -> true, partitionBy -> "[]"))) in the source table at version 2. This is currently not supported. If this is going to happen regularly
+   ERROR: [DELTA_SOURCE_TABLE_IGNORE_CHANGES] Detected a data update (for example WRITE (Map(mode -> "Overwrite", statsOnLoad -> true, partitionBy -> "[]"))) in the source table at version 2. This is currently not supported. If this is going to happen regularly and you are okay to skip changes, set the option 'skipChangeCommits' to 'true'. If you would like the data update to be reflected, please 
+left in schema: []

@@ -1,0 +1,46 @@
+=== kind s5b: Auto CDC SCD1 streaming table of another pipeline, change feed on; no events next month; step setup
+--- update e3aaecfb-2dcb-4408-ae25-19ce2e8c52d5: COMPLETED
+--- pipeline 17db971b-20c9-4621-b29e-789fabd250f7
+=== kind s5b: Auto CDC SCD1 streaming table of another pipeline, change feed on; no events next month; step u1
+--- update a3de1055-4120-482b-ac27-0580128b6a45: COMPLETED
+--- target
+   ['2026-11-30', 'O2', 'C2', '250.00', '2026-09-10', 'shipped']
+   ['2026-11-30', 'O3', 'C3', '300.00', '2026-10-15', 'shipped']
+   ['2026-11-30', 'O4', 'C1', '400.00', '2026-11-20', 'open']
+   ['2026-12-31', 'O2', 'C2', '250.00', '2026-09-10', 'shipped']
+   ['2026-12-31', 'O3', 'C3', '300.00', '2026-10-15', 'shipped']
+   ['2026-12-31', 'O4', 'C1', '400.00', '2026-11-20', 'open']
+--- backfill end: Nov vs source (expect none)
+--- live end: Dec vs source (expect none)
+=== kind s5b: Auto CDC SCD1 streaming table of another pipeline, change feed on; no events next month; step reload
+--- update 1d741fd1-64ef-4f39-bf04-7a702585f612: COMPLETED
+--- update 22756901-c38c-4563-a836-12628b726a14: COMPLETED
+--- target
+   ['2026-11-30', 'O2', 'C2', '250.00', '2026-09-10', 'shipped']
+   ['2026-11-30', 'O3', 'C3', '300.00', '2026-10-15', 'shipped']
+   ['2026-11-30', 'O4', 'C1', '400.00', '2026-11-20', 'open']
+   ['2026-12-31', 'O2', 'C2', '275.00', '2026-09-10', 'shipped']
+   ['2026-12-31', 'O4', 'C1', '400.00', '2026-11-20', 'open']
+   ['2026-12-31', 'O5', 'C4', '500.00', '2026-12-03', 'open']
+--- same month: Dec vs source (expect none)
+=== kind s5b: Auto CDC SCD1 streaming table of another pipeline, change feed on; no events next month; step month
+--- update 64554355-1ae6-4f19-a2bc-54972acbdcb3: COMPLETED
+--- update 8b6ebb97-8ae0-476e-a160-68aed8f45e70: COMPLETED
+--- target
+   ['2026-11-30', 'O2', 'C2', '250.00', '2026-09-10', 'shipped']
+   ['2026-11-30', 'O3', 'C3', '300.00', '2026-10-15', 'shipped']
+   ['2026-11-30', 'O4', 'C1', '400.00', '2026-11-20', 'open']
+   ['2026-12-31', 'O2', 'C2', '275.00', '2026-09-10', 'shipped']
+   ['2026-12-31', 'O4', 'C1', '400.00', '2026-11-20', 'open']
+   ['2026-12-31', 'O5', 'C4', '500.00', '2026-12-03', 'open']
+--- new month: Jan vs source (expect none)
+   ['only in source', 'O4', 'C1', '400.00', '2026-11-20', 'open']
+   ['only in source', 'O5', 'C4', '500.00', '2026-12-03', 'open']
+   ['only in source', 'O2', 'C2', '275.00', '2026-09-10', 'shipped']
+=== kind s5b: Auto CDC SCD1 streaming table of another pipeline, change feed on; no events next month; step teardown
+dropped zz_in
+dropped zz_src
+dropped zz_tgt
+dropped __materialization_mat_17db971b_20c9_4621_b29e_789fabd250f7_zz_tgt_1
+dropped __materialization_mat_ff974762_8261_4d38_a50c_381eb06790e1_zz_src_1
+left in schema: []
