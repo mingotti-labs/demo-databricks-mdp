@@ -1,13 +1,13 @@
 ## 1. Probes
 
-- [ ] 1.1 Re-read the table quota (`databricks resource-quotas get-quota metastore ... table-quota`);
+- [x] 1.1 Re-read the table quota (`databricks resource-quotas get-quota metastore ... table-quota`);
       stop line 488, agree a clean-up with the user before running if a run would pass it
-- [ ] 1.2 P1 and P2: two SCD1 Auto CDC flows (one `ONCE`) into one target; the once-only flow
+- [x] 1.2 P1 and P2: two SCD1 Auto CDC flows (one `ONCE`) into one target; the once-only flow
       is idle in the second update; record the result
-- [ ] 1.3 P3: a removed order arrives as a delete event and the sequence of design D3
+- [x] 1.3 P3: a removed order arrives as a delete event and the sequence of design D3
       applies it before an insert of the same key; record the result (fallback: no deletes)
-- [ ] 1.4 P4: same-month reload changes, adds and removes rows, earlier months unchanged
-- [ ] 1.5 P5: `current_date()` per update, a new month adds a full snapshot, full refresh is
+- [x] 1.4 P4: same-month reload changes, adds and removes rows, earlier months unchanged
+- [x] 1.5 P5: `current_date()` per update, a new month adds a full snapshot, full refresh is
       refused with `pipelines.reset.allowed = false`
 - [ ] 1.6 Source matrix (design D6): one small source per row S1, S2, S3, S5, S6 (the backfill
       end with `CREATE OR REPLACE TABLE ... AS SELECT`), in batches (re-read the quota before
