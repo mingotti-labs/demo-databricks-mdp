@@ -6,11 +6,19 @@ and the live end (stamped with `as_of_date`). Each kind is written the way such 
 normally written: same-month load (O2 changed, O3 removed, O5 new) and a routine load next
 month with no data change.
 
-Kinds (S5 and S6 are added when their turn comes):
+Kinds:
   s1      Delta table, rows only added, change feed off
   s2      Delta table, MERGE of changed rows only, change feed off
   s2cdf   as s2, change feed on
   s3      Delta table, INSERT OVERWRITE, change feed off (s3 with change feed on: p1.py)
+  s5a     streaming table of another pipeline (`zz-probe-feeder`), append-only, from zz_in
+  s5b     streaming table of another pipeline, Auto CDC SCD1 target of change events in zz_in,
+          change feed on, read through its change feed
+  s6      materialized view created in SQL over zz_in (MERGE), read as a plain stream
+  s6cdf   as s6, change feed on, read through its change feed
+  s6x     as s6cdf with the documented settings: view with row tracking and
+          `pipelines.externalMetadata.enabled`, reader pipeline on PREVIEW; live flow only
+          (a materialized view cannot be streamed plainly, so no backfill flow)
 Steps: setup, u1, reload, month, teardown
 Usage: uv run python p_source.py <kind> <step> --profile <PROFILE> --warehouse <WAREHOUSE_ID>
 """
@@ -21,7 +29,9 @@ from pathlib import Path
 from probe import SCHEMA, cli, create_pipeline, find_pipeline, run_update, show, sql, update_pipeline, upload
 
 NAME = "zz-probe-source"
+FEEDER = "zz-probe-feeder"
 SRC = f"{SCHEMA}.zz_src"
+IN = f"{SCHEMA}.zz_in"
 COLUMNS = "order_id STRING, customer_id STRING, order_amount DECIMAL(10,2), order_date DATE, order_status STRING"
 COLS = "order_id, customer_id, order_amount, order_date, order_status"
 ROWS_1 = """('O2', 'C2', 250.00, DATE'2026-09-10', 'shipped'),
@@ -32,10 +42,10 @@ ROWS_2 = """('O2', 'C2', 275.00, DATE'2026-09-10', 'shipped'),
   ('O5', 'C4', 500.00, DATE'2026-12-03', 'open')"""
 
 
-def merge(rows: str) -> str:
+def merge(rows: str, table: str = SRC) -> str:
     """Incremental MERGE: update changed rows, insert new ones, delete missing ones."""
     return f"""
-MERGE INTO {SRC} t USING (SELECT * FROM VALUES {rows} AS s({COLS})) s ON t.order_id = s.order_id
+MERGE INTO {table} t USING (SELECT * FROM VALUES {rows} AS s({COLS})) s ON t.order_id = s.order_id
 WHEN MATCHED AND (t.order_amount <> s.order_amount OR t.order_status <> s.order_status) THEN UPDATE SET *
 WHEN NOT MATCHED THEN INSERT *
 WHEN NOT MATCHED BY SOURCE THEN DELETE
@@ -76,10 +86,74 @@ KINDS = {
         "month": [f"INSERT OVERWRITE {SRC} VALUES {ROWS_2}"],
         "note": "INSERT OVERWRITE without change feed",
     },
+    "s5a": {
+        "cdf": False,
+        "setup": [f"CREATE OR REPLACE TABLE {IN} ({COLUMNS})", f"INSERT INTO {IN} VALUES {ROWS_1}"],
+        "feeder": f"CREATE OR REFRESH STREAMING TABLE zz_src AS SELECT * FROM STREAM({IN});",
+        "reload": [f"INSERT INTO {IN} VALUES ('O5', 'C4', 500.00, DATE'2026-12-03', 'open')"],
+        "month": [],
+        "note": "append-only streaming table of another pipeline",
+    },
+    "s5b": {
+        "cdf": True,
+        "setup": [
+            f"CREATE OR REPLACE TABLE {IN} ({COLUMNS}, op STRING, seq BIGINT)",
+            f"INSERT INTO {IN} SELECT *, 'U', 1 FROM VALUES {ROWS_1} AS s({COLS})",
+        ],
+        "feeder": f"""CREATE OR REFRESH STREAMING TABLE zz_src TBLPROPERTIES (delta.enableChangeDataFeed = true);
+CREATE FLOW feed AS AUTO CDC INTO zz_src FROM STREAM({IN})
+KEYS (order_id) APPLY AS DELETE WHEN op = 'D' SEQUENCE BY seq
+COLUMNS * EXCEPT (op, seq) STORED AS SCD TYPE 1;""",
+        "reload": [f"""INSERT INTO {IN} VALUES
+  ('O2', 'C2', 275.00, DATE'2026-09-10', 'shipped', 'U', 2),
+  ('O3', 'C3', 300.00, DATE'2026-10-15', 'shipped', 'D', 2),
+  ('O5', 'C4', 500.00, DATE'2026-12-03', 'open', 'U', 2)"""],
+        "month": [],
+        "note": "Auto CDC SCD1 streaming table of another pipeline, change feed on; no events next month",
+    },
+    "s6": {
+        "cdf": False,
+        "setup": [
+            f"CREATE OR REPLACE TABLE {IN} ({COLUMNS})",
+            f"INSERT INTO {IN} VALUES {ROWS_1}",
+            f"CREATE OR REPLACE MATERIALIZED VIEW {SRC} AS SELECT * FROM {IN}",
+        ],
+        "reload": [merge(ROWS_2, IN), f"REFRESH MATERIALIZED VIEW {SRC}"],
+        "month": [f"REFRESH MATERIALIZED VIEW {SRC}"],
+        "note": "materialized view (SQL), plain stream",
+    },
+    "s6cdf": {
+        "cdf": True,
+        "setup": [
+            f"CREATE OR REPLACE TABLE {IN} ({COLUMNS})",
+            f"INSERT INTO {IN} VALUES {ROWS_1}",
+            f"""CREATE OR REPLACE MATERIALIZED VIEW {SRC}
+TBLPROPERTIES (delta.enableChangeDataFeed = true) AS SELECT * FROM {IN}""",
+        ],
+        "reload": [merge(ROWS_2, IN), f"REFRESH MATERIALIZED VIEW {SRC}"],
+        "month": [f"REFRESH MATERIALIZED VIEW {SRC}"],
+        "note": "materialized view (SQL), change feed on, read through its change feed",
+    },
+    "s6x": {
+        "cdf": True,
+        "backfill": False,
+        "channel": "PREVIEW",
+        "config": {"pipelines.externalMetadata.enabled": "true"},
+        "setup": [
+            f"CREATE OR REPLACE TABLE {IN} ({COLUMNS})",
+            f"INSERT INTO {IN} VALUES {ROWS_1}",
+            f"""CREATE OR REPLACE MATERIALIZED VIEW {SRC}
+TBLPROPERTIES ('delta.enableRowTracking' = 'true', 'pipelines.externalMetadata.enabled' = 'true')
+AS SELECT * FROM {IN}""",
+        ],
+        "reload": [merge(ROWS_2, IN), f"REFRESH MATERIALIZED VIEW {SRC}"],
+        "month": [f"REFRESH MATERIALIZED VIEW {SRC}"],
+        "note": "materialized view, documented change feed settings, reader on PREVIEW",
+    },
 }
 
 
-def pipeline_sql(cdf: bool) -> str:
+def pipeline_sql(cdf: bool, backfill: bool = True) -> str:
     """Backfill and live flows, both from zz_src; the live view reads the change feed when on."""
     live_from = f"STREAM({SRC}) WITH (readChangeFeed = true)" if cdf else f"STREAM({SRC})"
     live_delete = "_change_type = 'delete'" if cdf else "false"
@@ -91,17 +165,17 @@ APPLY AS DELETE WHEN is_delete
 SEQUENCE BY seq
 COLUMNS * EXCEPT (is_delete, seq)
 STORED AS SCD TYPE 1;"""
-    return f"""-- Generated by p_source.py (change feed {'on' if cdf else 'off'}).
+    text = f"""-- Generated by p_source.py (change feed {'on' if cdf else 'off'}).
 CREATE OR REFRESH STREAMING TABLE zz_tgt TBLPROPERTIES ('pipelines.reset.allowed' = 'false');
 
-CREATE TEMPORARY VIEW zz_backfill AS
+{{BACKFILL_START}}CREATE TEMPORARY VIEW zz_backfill AS
 SELECT DATE'2026-11-30' AS snapshot_date, {COLS}, false AS is_delete,
        STRUCT(CAST(0 AS BIGINT) AS commit_version, 1 AS event_rank) AS seq
 FROM STREAM({SRC});
 
 CREATE FLOW backfill_history AS AUTO CDC ONCE INTO zz_tgt FROM STREAM(zz_backfill)
 {flow}
-
+{{BACKFILL_END}}
 CREATE TEMPORARY VIEW zz_live AS
 SELECT last_day(coalesce(try_to_date('${{as_of_date}}'), current_date())) AS snapshot_date, {COLS},
        {live_delete} AS is_delete,
@@ -112,6 +186,10 @@ FROM {live_from}
 CREATE FLOW live_month AS AUTO CDC INTO zz_tgt FROM STREAM(zz_live)
 {flow}
 """
+    if backfill:
+        return text.replace("{BACKFILL_START}", "").replace("{BACKFILL_END}", "")
+    start, end = text.index("{BACKFILL_START}"), text.index("{BACKFILL_END}") + len("{BACKFILL_END}")
+    return text[:start] + "-- no backfill flow: this source cannot be streamed plainly\n" + text[end:]
 
 
 def month_vs_source(month: str) -> str:
@@ -141,13 +219,26 @@ def main() -> None:
     pipeline_id = find_pipeline(p, NAME)
     print(f"=== kind {a.kind}: {kind['note']}; step {a.step}")
 
-    if a.step == "setup":
-        for statement in kind["setup"]:
+    def load(statements: list[str]) -> None:
+        """Write the source; a streaming table source is then refreshed by its own pipeline."""
+        for statement in statements:
             sql(p, w, statement)
+        if "feeder" in kind:
+            run_update(p, find_pipeline(p, FEEDER))
+
+    if a.step == "setup":
+        if "feeder" in kind:
+            feeder_local = Path(__file__).parent / f"p_source_{a.kind}_feeder.sql"
+            feeder_local.write_text(kind["feeder"] + "\n")
+            feeder_remote = remote.replace(".sql", "_feeder.sql")
+            upload(p, str(feeder_local), feeder_remote)
+            create_pipeline(p, FEEDER, [feeder_remote])
+        load(kind["setup"])
         local = Path(__file__).parent / f"p_source_{a.kind}_pipeline.sql"
-        local.write_text(pipeline_sql(kind["cdf"]))
+        local.write_text(pipeline_sql(kind["cdf"], kind.get("backfill", True)))
         upload(p, str(local), remote)
-        pipeline_id = create_pipeline(p, NAME, [remote], {"as_of_date": "2026-12-15"})
+        pipeline_id = create_pipeline(p, NAME, [remote], {"as_of_date": "2026-12-15", **kind.get("config", {})},
+                                      kind.get("channel", "CURRENT"))
         print("--- pipeline", pipeline_id)
     elif a.step == "u1":
         if run_update(p, pipeline_id) == "COMPLETED":
@@ -155,34 +246,32 @@ def main() -> None:
             show(p, w, "backfill end: Nov vs source (expect none)", month_vs_source("2026-11-30"))
             show(p, w, "live end: Dec vs source (expect none)", month_vs_source("2026-12-31"))
     elif a.step == "reload":
-        for statement in kind["reload"]:
-            sql(p, w, statement)
+        load(kind["reload"])
         if run_update(p, pipeline_id) == "COMPLETED":
             show(p, w, "target", TARGET)
             show(p, w, "same month: Dec vs source (expect none)", month_vs_source("2026-12-31"))
     elif a.step == "month":
-        update_pipeline(p, pipeline_id, NAME, [remote], {"as_of_date": "2027-01-15"})
-        for statement in kind["month"]:
-            sql(p, w, statement)
+        update_pipeline(p, pipeline_id, NAME, [remote], {"as_of_date": "2027-01-15", **kind.get("config", {})},
+                        kind.get("channel", "CURRENT"))
+        load(kind["month"])
         if run_update(p, pipeline_id) == "COMPLETED":
             show(p, w, "target", TARGET)
             show(p, w, "new month: Jan vs source (expect none)", month_vs_source("2027-01-31"))
     elif a.step == "teardown":
-        owner = pipeline_id.replace("-", "_") if pipeline_id else None
-        if pipeline_id:
-            cli(p, "pipelines", "delete", pipeline_id)
-        for name in ("zz_tgt", "zz_src"):
-            sql(p, w, f"DROP TABLE IF EXISTS {SCHEMA}.{name}")
-        if owner:
-            for (name,) in sql(p, w, f"""
-                SELECT table_name FROM mdp_dev.information_schema.tables
-                WHERE table_schema = 'pattern_bronze_publish'
-                  AND (table_name = 'event_log_{owner}' OR table_name LIKE '__materialization_mat_{owner}%')"""):
-                sql(p, w, f"DROP TABLE IF EXISTS {SCHEMA}.`{name}`")
-                print("dropped", name)
+        for name in (NAME, FEEDER):
+            found = find_pipeline(p, name)
+            if found:
+                cli(p, "pipelines", "delete", found)
+        # The schema holds only probe objects: drop every zz_ table, twin and event log in it.
+        for name, table_type in sql(p, w, """
+            SELECT table_name, table_type FROM mdp_dev.information_schema.tables
+            WHERE table_schema = 'pattern_bronze_publish'
+            ORDER BY table_name LIKE 'zz_%' DESC"""):
+            kind_word = "MATERIALIZED VIEW" if table_type == "MATERIALIZED_VIEW" else "TABLE"
+            sql(p, w, f"DROP {kind_word} IF EXISTS {SCHEMA}.`{name}`")
+            print("dropped", name)
         print("left in schema:", sql(p, w, """
             SELECT table_name FROM mdp_dev.information_schema.tables WHERE table_schema = 'pattern_bronze_publish'"""))
-
 
 if __name__ == "__main__":
     main()

@@ -1,0 +1,31 @@
+=== kind s6x: materialized view, documented change feed settings, reader on PREVIEW; step setup
+--- pipeline e4e736a9-b0d6-4cfd-a722-4687f4dafc64
+=== kind s6x: materialized view, documented change feed settings, reader on PREVIEW; step u1
+--- update f05eab5a-8f81-4610-aaa5-221bc0932dea: COMPLETED
+--- target
+   ['2026-12-31', 'O2', 'C2', '250.00', '2026-09-10', 'shipped']
+   ['2026-12-31', 'O3', 'C3', '300.00', '2026-10-15', 'shipped']
+   ['2026-12-31', 'O4', 'C1', '400.00', '2026-11-20', 'open']
+--- backfill end: Nov vs source (expect none)
+   ['only in source', 'O2', 'C2', '250.00', '2026-09-10', 'shipped']
+   ['only in source', 'O3', 'C3', '300.00', '2026-10-15', 'shipped']
+   ['only in source', 'O4', 'C1', '400.00', '2026-11-20', 'open']
+--- live end: Dec vs source (expect none)
+=== kind s6x: materialized view, documented change feed settings, reader on PREVIEW; step reload
+--- update 1b884639-c09f-4bba-8791-e97faf2f3c12: COMPLETED
+--- target
+   ['2026-12-31', 'O2', 'C2', '275.00', '2026-09-10', 'shipped']
+   ['2026-12-31', 'O4', 'C1', '400.00', '2026-11-20', 'open']
+   ['2026-12-31', 'O5', 'C4', '500.00', '2026-12-03', 'open']
+--- same month: Dec vs source (expect none)
+=== kind s6x: materialized view, documented change feed settings, reader on PREVIEW; step month
+--- update b6e4a1e1-4e3c-4401-a734-f42200333c88: COMPLETED
+--- target
+   ['2026-12-31', 'O2', 'C2', '275.00', '2026-09-10', 'shipped']
+   ['2026-12-31', 'O4', 'C1', '400.00', '2026-11-20', 'open']
+   ['2026-12-31', 'O5', 'C4', '500.00', '2026-12-03', 'open']
+--- new month: Jan vs source (expect none)
+   ['only in source', 'O4', 'C1', '400.00', '2026-11-20', 'open']
+   ['only in source', 'O2', 'C2', '275.00', '2026-09-10', 'shipped']
+   ['only in source', 'O5', 'C4', '500.00', '2026-12-03', 'open']
+left in schema: []

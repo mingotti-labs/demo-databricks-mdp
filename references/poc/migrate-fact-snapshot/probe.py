@@ -43,8 +43,9 @@ def upload(profile: str, local: str, remote: str) -> None:
     cli(profile, "workspace", "import", remote, "--file", local, "--format", "RAW", "--overwrite")
 
 
-def pipeline_spec(name: str, paths: list[str], config: dict | None = None) -> dict:
+def pipeline_spec(name: str, paths: list[str], config: dict | None = None, channel: str = "CURRENT") -> dict:
     return {
+        "channel": channel,
         "name": name,
         "catalog": "mdp_dev",
         "schema": "pattern_bronze_publish",
@@ -55,13 +56,13 @@ def pipeline_spec(name: str, paths: list[str], config: dict | None = None) -> di
     }
 
 
-def create_pipeline(profile: str, name: str, paths: list[str], config: dict | None = None) -> str:
-    spec = pipeline_spec(name, paths, config)
+def create_pipeline(profile: str, name: str, paths: list[str], config: dict | None = None, channel: str = "CURRENT") -> str:
+    spec = pipeline_spec(name, paths, config, channel)
     return cli(profile, "pipelines", "create", "--json", json.dumps(spec))["pipeline_id"]
 
 
-def update_pipeline(profile: str, pipeline_id: str, name: str, paths: list[str], config: dict) -> None:
-    spec = pipeline_spec(name, paths, config)
+def update_pipeline(profile: str, pipeline_id: str, name: str, paths: list[str], config: dict, channel: str = "CURRENT") -> None:
+    spec = pipeline_spec(name, paths, config, channel)
     cli(profile, "pipelines", "update", pipeline_id, "--json", json.dumps(spec))
 
 
