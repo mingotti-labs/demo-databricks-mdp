@@ -21,7 +21,10 @@ Read-only. Run each query for `{{backfill_table}}` and for `{{source_table}}` (`
    ```
    Only `WRITE` / `STREAMING UPDATE` with mode `Append`: S1. Any `MERGE`, `UPDATE` or `DELETE`:
    S2. `WRITE` with mode `Overwrite`, `CREATE OR REPLACE TABLE AS SELECT` or `TRUNCATE`: S3.
-   Ask the user how the load is written when the history is short or mixed.
+   Ignore `CREATE TABLE`, `CREATE OR REPLACE TABLE` without `AS SELECT`, `OPTIMIZE`, `VACUUM`
+   and property changes. Ask the user how the load is written when the history is short or mixed.
+   The backfill end needs only the row (query 1 and 3); the change data feed matters at the live
+   end only.
 
 ## Rows
 

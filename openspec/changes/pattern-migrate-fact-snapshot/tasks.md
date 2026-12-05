@@ -33,19 +33,19 @@
 
 ## 3. Skill
 
-- [ ] 3.1 `references/skills/fact-snapshot-autocdc-backfill-stream-sql/` in the
+- [x] 3.1 `references/skills/fact-snapshot-autocdc-backfill-stream-sql/` in the
       format of the SCD2 skills, with step 1 the source check of design D7 and the matrix
-- [ ] 3.2 Run the skill against an S3 source with change data feed on (no action) and a source whose row needs an action (action reported, no file written); its file for that source runs in a scratch pipeline and passes the notebook's
+- [x] 3.2 Run the skill against an S3 source with change data feed on (no action) and a source whose row needs an action (action reported, no file written); its file for that source runs in a scratch pipeline and passes the notebook's
       checks
 
 ## 4. Docs
 
-- [ ] 4.1 `references/patterns/README.md`: section for the notebook (steps, slots, removal)
+- [x] 4.1 `references/patterns/README.md`: section for the notebook (steps, slots, removal)
       and the source matrix with its evidence
-- [ ] 4.2 `references/docs/registers/design-patterns.md` entry and the `tag_patterns` mapping
+- [x] 4.2 `references/docs/registers/design-patterns.md` entry and the `tag_patterns` mapping
       for `sales_order_snapshot`
 
 ## 5. Verify
 
-- [ ] 5.1 `openspec validate pattern-migrate-fact-snapshot --strict`; patterns bundle
+- [x] 5.1 `openspec validate pattern-migrate-fact-snapshot --strict`; patterns bundle
       `databricks bundle validate`; quota re-read shows the slots back
