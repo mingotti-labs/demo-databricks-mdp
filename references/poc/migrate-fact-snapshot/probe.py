@@ -72,8 +72,10 @@ def find_pipeline(profile: str, name: str) -> str | None:
     return items[0]["pipeline_id"] if items else None
 
 
-def run_update(profile: str, pipeline_id: str, full_refresh: bool = False) -> str:
+def run_update(profile: str, pipeline_id: str, full_refresh: bool = False, refresh_selection: list[str] | None = None) -> str:
     args = ["pipelines", "start-update", pipeline_id] + (["--full-refresh"] if full_refresh else [])
+    if refresh_selection:
+        args += ["--json", json.dumps({"full_refresh_selection": refresh_selection})]
     update_id = cli(profile, *args)["update_id"]
     while True:
         state = cli(profile, "pipelines", "get-update", pipeline_id, update_id)["update"]["state"]

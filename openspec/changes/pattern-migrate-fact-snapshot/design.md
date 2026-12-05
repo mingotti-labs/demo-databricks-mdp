@@ -52,16 +52,19 @@ the stream is a change feed, the view keeps `insert`, `update_postimage` and `de
 `update_preimage`), and `delete` becomes `APPLY AS DELETE`; sequence `STRUCT(_commit_version,
 is_insert)`, so that inside one commit a delete is applied before an insert of the same key.
 Candidate action for a source that does not meet it: a private materialized view in the same
-pipeline over the source, streamed through its change feed (P6); other actions (rewrite in
-full, turn on change data feed) belong to the client's load job.
+pipeline over the source, streamed through its change feed (P6: does not work, the view must
+belong to another pipeline); the actions (rewrite in full, turn on change data feed, a full
+refresh of a view at month start) belong to the client's load.
 Rejected: the materialized view as the target (rebuilds all and loses past months); a
 snapshot flow (deletes keys missing from today's read, and its target takes no second flow).
 
 ### D4. `snapshot_date` is computed in the pipeline file, never taken from data
 `sales_order_live` adds `last_day(current_date()) AS snapshot_date`. The requirement is "the rows of the live source as of today, stamped with the
 month end", so neither the commit time nor an order column is used. The target sets
-`pipelines.reset.allowed = false`: a full refresh would replay every change feed event with
-today's month end and run the backfill again. P5 proves that `current_date()` is evaluated at
+`pipelines.reset.allowed = false`: without it a full refresh would replay every change feed
+event with today's month end and run the backfill again. With it, a full refresh is not
+refused: it runs like a normal update, the table is not reset and the backfill stays idle
+(P5: the event log shows the update RESETTING, yet every row and month stayed). P5 also proves that `current_date()` is evaluated at
 each update, not frozen with the stream's checkpoint.
 
 ### D5. Example data: sales orders
@@ -102,13 +105,26 @@ the backfill end is probed with exactly that command (an S3 table written once).
 to S10 stay in the matrix so it covers every source, marked "not tested, out of scope". The
 matrix goes in the README section and in the skill.
 
-**Second outcome: where a once flow and a separate live flow can share a target.** One
-table, filled from the probes and the earlier SCD2 probes: target and flow kinds (Auto CDC
-SCD1, Auto CDC SCD2, plain append, snapshot flow, materialized view target) against "once
-flow plus live flow into one target": yes / no, with the evidence. Known before this
-change: Auto CDC SCD2 yes; snapshot flow no (`MULTI_QUERY_SNAPSHOT_TARGET_NOT_SUPPORTED`);
-a materialized view as the target: no, it is filled by its own single query only, so
-history and live would have to be one `UNION` (and it rebuilds, losing past months).
+**Filled (2026-12-05)**: cells with evidence in `references/poc/migrate-fact-snapshot/README.md`,
+cells with actions in the skill's `references/source_check.md`. Backfill end: S1, S2, S3, S5
+work; S6 does not (copy it into a Delta table). Live end, all three checks (first month, same
+month, new month): only S3 with change data feed on, or S6 with row tracking and
+`pipelines.externalMetadata.enabled`, owned by another pipeline, read on PREVIEW and refreshed
+in full at month start (Beta). S1 and S5 append-only lose changes and removals; S2 and S5 Auto
+CDC with the feed on give an empty new month; S2 and S3 without the feed fail.
+
+**Second outcome: where a once flow and a separate live flow can share a target.**
+
+| Target and flow kind | Once flow plus a separate live flow into one target | Evidence |
+|---|---|---|
+| Streaming table, Auto CDC SCD1 (this pattern) | Yes | P1, P2 (backfill `IDLE` from the second update) |
+| Streaming table, Auto CDC SCD2 | Yes | `pattern-scd2-history-migration` P1 (stream notebook) |
+| Streaming table, Auto CDC from snapshot | No: a snapshot target takes one flow only (`MULTI_QUERY_SNAPSHOT_TARGET_NOT_SUPPORTED`, CURRENT and PREVIEW) | `pattern-scd2-history-migration` P2 |
+| Streaming table, plain append flows (`INSERT INTO ... ONCE` plus an append flow) | Yes, documented backfill pattern; not probed. It cannot replace a month: append only adds rows | Databricks docs (append flows, backfill) |
+| Materialized view | No: built by its own single query, takes no flows; history and live would be one `UNION`, rebuilt on every refresh | Databricks docs |
+
+Both flows of one Auto CDC target need sequence columns of exactly the same type, nullability
+included (P1, first attempt: `different sequencing types`; fixed with `coalesce`).
 
 **Fix for an S6 source: keep the materialized view, with the change feed settings and a full
 refresh at the start of each month** (probe `s6full`). The client's view is usually
@@ -181,10 +197,12 @@ Recorded in `references/poc/migrate-fact-snapshot/` and `probes.md`:
   stays in its month), documented.
 - P4 a same-month reload replaces changed rows, adds new ones and removes vanished ones.
 - P5 `current_date()` follows the update's date; a new month adds a full snapshot; a full
-  refresh is refused.
+  refresh leaves the table as it is (result: not refused, the table is not reset and the
+  backfill does not run again).
 - P6 (only if a probed source needs it) a private materialized view in the same pipeline
   over the source, streamed through its change feed, gives every row in a new month and the
-  removed rows within a month.
+  removed rows within a month. Result: no, the change feed read is not applied inside the
+  same pipeline (`_change_type` cannot be resolved); the view must belong to another pipeline.
 Each probe runs alone and its result is written down before the next one.
 
 ## Risks / Trade-offs

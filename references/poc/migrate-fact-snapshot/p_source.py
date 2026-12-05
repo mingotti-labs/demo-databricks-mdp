@@ -20,6 +20,8 @@ Kinds:
           `pipelines.externalMetadata.enabled`, reader pipeline on PREVIEW; live flow only
           (a materialized view cannot be streamed plainly, so no backfill flow)
   s6full  as s6x, the new month starts with REFRESH MATERIALIZED VIEW ... FULL
+  s6same  as s6full, the view defined in the snapshot pipeline itself (P6); the new month
+          is an update with a full refresh of the view only (full_refresh_selection)
 Steps: setup, u1, reload, month, teardown
 Usage: uv run python p_source.py <kind> <step> --profile <PROFILE> --warehouse <WAREHOUSE_ID>
 """
@@ -157,6 +159,18 @@ KINDS["s6full"] = {
     "month": [f"REFRESH MATERIALIZED VIEW {SRC} FULL"],
     "note": "as s6x, the new month starts with a full refresh of the view",
 }
+KINDS["s6same"] = {
+    **KINDS["s6x"],
+    "setup": [f"CREATE OR REPLACE TABLE {IN} ({COLUMNS})", f"INSERT INTO {IN} VALUES {ROWS_1}"],
+    "inline": f"""CREATE OR REFRESH MATERIALIZED VIEW zz_src
+TBLPROPERTIES ('delta.enableRowTracking' = 'true', 'pipelines.externalMetadata.enabled' = 'true')
+AS SELECT * FROM {IN};
+""",
+    "reload": [merge(ROWS_2, IN)],
+    "month": [],
+    "month_refresh": ["zz_src"],
+    "note": "as s6full, but the view is defined in the snapshot pipeline itself",
+}
 
 
 def pipeline_sql(cdf: bool, backfill: bool = True) -> str:
@@ -241,7 +255,7 @@ def main() -> None:
             create_pipeline(p, FEEDER, [feeder_remote])
         load(kind["setup"])
         local = Path(__file__).parent / f"p_source_{a.kind}_pipeline.sql"
-        local.write_text(pipeline_sql(kind["cdf"], kind.get("backfill", True)))
+        local.write_text(kind.get("inline", "") + pipeline_sql(kind["cdf"], kind.get("backfill", True)))
         upload(p, str(local), remote)
         pipeline_id = create_pipeline(p, NAME, [remote], {"as_of_date": "2026-12-15", **kind.get("config", {})},
                                       kind.get("channel", "CURRENT"))
@@ -260,7 +274,7 @@ def main() -> None:
         update_pipeline(p, pipeline_id, NAME, [remote], {"as_of_date": "2027-01-15", **kind.get("config", {})},
                         kind.get("channel", "CURRENT"))
         load(kind["month"])
-        if run_update(p, pipeline_id) == "COMPLETED":
+        if run_update(p, pipeline_id, refresh_selection=kind.get("month_refresh")) == "COMPLETED":
             show(p, w, "target", TARGET)
             show(p, w, "new month: Jan vs source (expect none)", month_vs_source("2027-01-31"))
     elif a.step == "teardown":

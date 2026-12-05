@@ -7,16 +7,16 @@
 - [x] 1.3 P3: a removed order arrives as a delete event and the sequence of design D3
       applies it before an insert of the same key; record the result (fallback: no deletes)
 - [x] 1.4 P4: same-month reload changes, adds and removes rows, earlier months unchanged
-- [x] 1.5 P5: `current_date()` per update, a new month adds a full snapshot, full refresh is
-      refused with `pipelines.reset.allowed = false`
-- [ ] 1.6 Source matrix (design D6): one small source per row S1, S2, S3, S5, S6 (the backfill
+- [x] 1.5 P5: `current_date()` per update, a new month adds a full snapshot, a full refresh with
+      `pipelines.reset.allowed = false` leaves the table as it is (not refused; no reset, backfill idle)
+- [x] 1.6 Source matrix (design D6): one small source per row S1, S2, S3, S5, S6 (the backfill
       end with `CREATE OR REPLACE TABLE ... AS SELECT`), in batches (re-read the quota before
       each, drop each batch with approval); run backfill and live against each and fill
       the cells; mark S4, S7 to S10 "not tested, out of scope"
-- [ ] 1.7 Fill the two-flow table of design D6 (target and flow kinds against "once plus live
+- [x] 1.7 Fill the two-flow table of design D6 (target and flow kinds against "once plus live
       into one target") from P1 to P5 and the earlier SCD2 probes
-- [ ] 1.8 P6, only if a probed source needs it (design D8)
-- [ ] 1.9 Save scripts, data and results in `references/poc/migrate-fact-snapshot/` and add the
+- [x] 1.8 P6, only if a probed source needs it (design D8)
+- [x] 1.9 Save scripts, data and results in `references/poc/migrate-fact-snapshot/` and add the
       rows to `references/docs/registers/probes.md`; drop probe tables and twins with approval;
       update design D6 with what was proven and stop to agree with the user if a fallback applies
 

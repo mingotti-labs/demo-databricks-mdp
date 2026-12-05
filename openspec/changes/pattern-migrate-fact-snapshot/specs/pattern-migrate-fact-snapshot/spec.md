@@ -52,12 +52,13 @@ so that, for that `snapshot_date`, the table holds exactly the rows of the last 
 - **THEN** that month's changed row holds the new amount, the new order is present and the
   missing order is gone, and every earlier month is unchanged
 
-### Requirement: Full refresh refused
+### Requirement: Full refresh does not reset the table
 `sales_order_snapshot` SHALL carry `pipelines.reset.allowed = false`.
 
 #### Scenario: Full refresh requested
 - **WHEN** a full refresh of the pipeline is started
-- **THEN** it is refused and the table is unchanged
+- **THEN** the update runs like a normal update: the table is not reset, earlier months are
+  unchanged and the once-only backfill flow does not run again
 
 ### Requirement: Results checked in the notebook
 The checks step SHALL verify the three scenarios above against the table and the pipeline's

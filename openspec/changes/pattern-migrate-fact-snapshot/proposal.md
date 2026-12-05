@@ -29,7 +29,8 @@ itself (legacy table to backfill table) is done elsewhere and is not part of thi
     live source must be for this to work (kind of object, how it is written, change data
     feed) is found by the probes; the example uses a source that meets it.
 - **No full refresh**: the target sets `pipelines.reset.allowed = false` (it would run the
-  backfill again and stamp every live row with today's month end).
+  backfill again and stamp every live row with today's month end). A full refresh started
+  anyway is not refused: it runs as a normal update and leaves the table as it is (P5).
 - **Probes first** (P1 to P6 and the source matrix, `design.md`); if the replace-a-month
   behavior cannot be reached, the notebook documents what is reached and what is not.
 - **Skill** `references/skills/bronze-publish-fact-snapshot-autocdc-backfill-stream-sql`,
